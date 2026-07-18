@@ -549,6 +549,15 @@
           <p class="dz-sub">Reused for every file in this batch — this is what previews show</p>
         </label>
         <p class="hint">Output keeps the cover image's extension and opens normally everywhere (Discord, Photos, Files). Your real data rides along after it, invisible to anything except this app's Decrypt tab.</p>
+
+        <label class="pw-toggle" style="margin-top:14px;">
+          <input type="checkbox" id="enc-stego-pw-enable">
+          Unlock with just a password (no key file)
+        </label>
+        <div class="pw-field" id="enc-stego-pw-field">
+          <input type="password" id="enc-stego-pw-input" placeholder="Password" autocomplete="new-password">
+          <p class="hint">Skips the .enck key file — this single password is the only thing needed to decrypt. The Layers setting above doesn't apply in this mode (one encryption pass, derived straight from the password).</p>
+        </div>
       </div>
     </div>
 
@@ -586,7 +595,7 @@
       
       <div class="pw-field show" id="dec-pw-field" style="display:none; margin-bottom:16px;">
         <span class="label">Password</span>
-        <input type="password" id="dec-pw-input" placeholder="Password for protected keys" autocomplete="current-password">
+        <input type="password" id="dec-pw-input" placeholder="Password for protected keys or password-only images" autocomplete="current-password">
       </div>
       
       <span class="label">Layer stack</span>
@@ -730,23 +739,34 @@
   // footer (length + magic) at the very end so decrypt can find it in O(1)
   // without needing to understand the cover format's own end-of-file marker.
   // Any standard image viewer just renders the cover and ignores the trailer.
+  // Two magic values distinguish the two payload flavors a disguised image
+  // can carry: a normal layered .layr blob (still needs an external .enck),
+  // or a self-contained single-password payload (salt + iv + ciphertext,
+  // nothing else required to decrypt).
   const STEGO_MAGIC = new TextEncoder().encode('LYRCSTEG');
-  function wrapAsStego(coverBuf, payloadBuf) {
+  const STEGO_PW_MAGIC = new TextEncoder().encode('LYRCSTPW');
+  function wrapAsStego(coverBuf, payloadBuf, magic = STEGO_MAGIC) {
     const lenBuf = new Uint8Array(4);
     new DataView(lenBuf.buffer).setUint32(0, payloadBuf.byteLength, false);
-    return concatBuffers(coverBuf, payloadBuf, lenBuf.buffer, STEGO_MAGIC.buffer);
+    return concatBuffers(coverBuf, payloadBuf, lenBuf.buffer, magic.buffer);
   }
-  function stripStegoWrapper(buf) {
-    const footerLen = STEGO_MAGIC.byteLength + 4;
-    if (buf.byteLength < footerLen) return buf;
-    const tail = new Uint8Array(buf, buf.byteLength - STEGO_MAGIC.byteLength);
-    for (let i = 0; i < STEGO_MAGIC.byteLength; i++) {
-      if (tail[i] !== STEGO_MAGIC[i]) return buf;
-    }
+  function detectStegoWrapper(buf) {
+    const magicLen = STEGO_MAGIC.byteLength; // both magics are the same length
+    const footerLen = magicLen + 4;
+    if (buf.byteLength < footerLen) return { kind: 'plain', payload: buf };
+    const tail = new Uint8Array(buf, buf.byteLength - magicLen);
+    const matches = (magic) => {
+      for (let i = 0; i < magicLen; i++) { if (tail[i] !== magic[i]) return false; }
+      return true;
+    };
+    let kind;
+    if (matches(STEGO_MAGIC)) kind = 'stego';
+    else if (matches(STEGO_PW_MAGIC)) kind = 'stego-pw';
+    else return { kind: 'plain', payload: buf };
     const len = new DataView(buf, buf.byteLength - footerLen, 4).getUint32(0, false);
     const payloadStart = buf.byteLength - footerLen - len;
-    if (payloadStart < 0) return buf;
-    return buf.slice(payloadStart, payloadStart + len);
+    if (payloadStart < 0) return { kind: 'plain', payload: buf };
+    return { kind, payload: buf.slice(payloadStart, payloadStart + len) };
   }
 
   // ---------- file preview helpers ----------
@@ -944,6 +964,9 @@
   const encStegoDropzone = document.getElementById('enc-stego-dropzone');
   const encStegoInput = document.getElementById('enc-stego-input');
   const encStegoDzTitle = document.getElementById('enc-stego-dz-title');
+  const encStegoPwEnable = document.getElementById('enc-stego-pw-enable');
+  const encStegoPwField = document.getElementById('enc-stego-pw-field');
+  const encStegoPwInput = document.getElementById('enc-stego-pw-input');
   const encRunBtn = document.getElementById('enc-run-btn');
   const encStatus = document.getElementById('enc-status');
   const encResults = document.getElementById('enc-results');
@@ -956,7 +979,8 @@
 
   function updateEncButtonState() {
     const stegoOk = !encStegoEnable.checked || !!encStegoCoverFile;
-    encRunBtn.disabled = encFilesList.length === 0 || !stegoOk;
+    const stegoPwOk = !(encStegoEnable.checked && encStegoPwEnable.checked) || encStegoPwInput.value.length > 0;
+    encRunBtn.disabled = encFilesList.length === 0 || !stegoOk || !stegoPwOk;
   }
 
   encDropzone.addEventListener('dragover', e => { e.preventDefault(); encDropzone.classList.add('drag'); });
@@ -1049,6 +1073,12 @@
     updateEncButtonState();
   }
 
+  encStegoPwEnable.addEventListener('change', () => {
+    encStegoPwField.classList.toggle('show', encStegoPwEnable.checked);
+    updateEncButtonState();
+  });
+  encStegoPwInput.addEventListener('input', updateEncButtonState);
+
   function createEncHybridButton(filename, encBlob, enckBlob, payloadExt) {
     const row = document.createElement('div');
     row.className = 'result-row';
@@ -1119,6 +1149,27 @@
     encResults.appendChild(row);
   }
 
+  // Password-only mode produces a single self-contained file — no key file
+  // to pair with it, so this is just a plain Save link rather than the
+  // dropdown-style hybrid button used for the key-file mode above.
+  function createStegoPwResultRow(outputFilename, blob) {
+    const row = document.createElement('div');
+    row.className = 'result-row';
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'fname';
+    nameSpan.textContent = outputFilename;
+    row.appendChild(nameSpan);
+
+    const saveLink = document.createElement('a');
+    saveLink.textContent = 'Save';
+    saveLink.href = URL.createObjectURL(blob);
+    saveLink.download = outputFilename;
+    row.appendChild(saveLink);
+
+    encResults.appendChild(row);
+  }
+
   encRunBtn.addEventListener('click', async () => {
     if (!encFilesList.length) return;
     encRunBtn.disabled = true;
@@ -1130,9 +1181,30 @@
       for (let fIdx = 0; fIdx < encFilesList.length; fIdx++) {
         const file = encFilesList[fIdx];
         encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Processing ${file.name}…`;
-        
+
         const contentBuf = await file.arrayBuffer();
         let buf = encodeHeader(file.name, contentBuf);
+
+        const useStegoPw = encStegoEnable.checked && encStegoCoverFile && encStegoPwEnable.checked && encStegoPwInput.value.length > 0;
+        if (useStegoPw) {
+          encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Deriving password key for ${file.name}…`;
+          const salt = window.crypto.getRandomValues(new Uint8Array(16));
+          const iv = window.crypto.getRandomValues(new Uint8Array(12));
+          const pwKey = await deriveKeyFromPassword(encStegoPwInput.value, salt);
+          const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, pwKey, buf);
+          const innerPayload = concatBuffers(salt.buffer, iv.buffer, ct);
+
+          encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Disguising ${file.name} as an image…`;
+          const coverBuf = await encStegoCoverFile.arrayBuffer();
+          const outBuf = wrapAsStego(coverBuf, innerPayload, STEGO_PW_MAGIC);
+          const outMime = encStegoCoverFile.type || 'image/jpeg';
+          const coverExt = getExt(encStegoCoverFile.name);
+          const outExt = coverExt ? ('.' + coverExt) : '.jpg';
+
+          createStegoPwResultRow(file.name + outExt, new Blob([outBuf], { type: outMime }));
+          continue;
+        }
+
         const keysB64 = [];
 
         renderStack(encStackEl, encLayerCount);
@@ -1208,7 +1280,10 @@
   renderStack(decStackEl, 0);
 
   function updateDecButtonState() {
-    decRunBtn.disabled = !(decFilesList.length > 0 && decEnckFilesList.length > 0);
+    // A key file isn't required up front anymore — password-only disguised
+    // images need none at all. Missing-key cases still get caught per-file
+    // when the batch actually runs.
+    decRunBtn.disabled = decFilesList.length === 0;
   }
 
   decDropzoneFile.addEventListener('dragover', e => { e.preventDefault(); decDropzoneFile.classList.add('drag'); });
@@ -1280,15 +1355,17 @@
     pairs.forEach(p => {
       const item = document.createElement('div');
       item.className = 'queue-item';
-      const keyLabel = p.enck ? p.enck.name : '<span style="color:var(--danger)">Missing key pair</span>';
+      const keyLabel = p.enck ? p.enck.name : '<span style="color:var(--text-dim)">no key file loaded (ok if this is a password-only image)</span>';
       item.innerHTML = `<span class="q-name">${p.layr.name} ➔ ${keyLabel}</span>`;
       decQueue.appendChild(item);
     });
-    
+
     decQueue.style.display = 'block';
-    
-    // Always expose or keep password box functional if keys are available
-    if (decEnckFilesList.length > 0) {
+
+    // Keep the password box available whenever there's anything to decrypt —
+    // it now covers both password-protected .enck files and password-only
+    // disguised images, and we can't tell which without reading file bytes.
+    if (decEnckFilesList.length > 0 || decFilesList.length > 0) {
       decPwField.style.display = 'block';
     }
     updateDecButtonState();
@@ -1340,63 +1417,92 @@
   }
 
   decRunBtn.addEventListener('click', async () => {
-    if (!decFilesList.length || !decEnckFilesList.length) return;
+    if (!decFilesList.length) return;
     decRunBtn.disabled = true;
     decResults.innerHTML = '';
     decResults.classList.remove('show');
     decStatus.classList.remove('error');
-    
+
     const pairs = matchPairs();
     let solvedCount = 0;
 
     try {
-      for (let pIdx = 0; pIdx < pairs.length; pIdx++) {
-        const pair = pairs[pIdx];
-        if (!pair.enck) {
-          appendDecErrorRow(pair.layr.name, 'No matching key file loaded.');
+      for (let pIdx = 0; pIdx < decFilesList.length; pIdx++) {
+        const layrFile = decFilesList[pIdx];
+        decStatus.textContent = `[${pIdx + 1}/${decFilesList.length}] Reading ${layrFile.name}…`;
+
+        const rawBuf = await layrFile.arrayBuffer();
+        const detected = detectStegoWrapper(rawBuf);
+
+        // Password-only disguised image: fully self-contained, no .enck needed.
+        if (detected.kind === 'stego-pw') {
+          if (!decPwInput.value) {
+            appendDecErrorRow(layrFile.name, 'This is a password-only image — enter the password above.');
+            continue;
+          }
+          try {
+            const salt = new Uint8Array(detected.payload.slice(0, 16));
+            const iv = new Uint8Array(detected.payload.slice(16, 28));
+            const ct = detected.payload.slice(28);
+            const pwKey = await deriveKeyFromPassword(decPwInput.value, salt);
+            const pt = await subtle.decrypt({ name: 'AES-GCM', iv }, pwKey, ct);
+            const { filename, content } = decodeHeader(pt);
+            const decCat = categorize(filename);
+            const blob = new Blob([content], decCat && decCat.mime ? { type: decCat.mime } : undefined);
+            appendDecResultRow(filename, blob, decCat);
+            solvedCount++;
+          } catch (err) {
+            appendDecErrorRow(layrFile.name, 'Wrong password, or this image was not disguised by this app.');
+          }
           continue;
         }
 
-        decStatus.textContent = `[${pIdx + 1}/${pairs.length}] Checking cryptographic keys for ${pair.layr.name}…`;
-        
+        // Otherwise: normal .layr (or key-file-based disguised image) flow — needs a paired .enck.
+        const pair = pairs.find(p => p.layr === layrFile);
+        if (!pair || !pair.enck) {
+          appendDecErrorRow(layrFile.name, 'No matching key file loaded.');
+          continue;
+        }
+
+        decStatus.textContent = `[${pIdx + 1}/${decFilesList.length}] Checking cryptographic keys for ${layrFile.name}…`;
+
         let enckRaw;
         try {
           const keyText = await pair.enck.text();
           enckRaw = JSON.parse(keyText);
         } catch (e) {
-          appendDecErrorRow(pair.layr.name, 'Key file data is malformed.');
+          appendDecErrorRow(layrFile.name, 'Key file data is malformed.');
           continue;
         }
 
         let enck = enckRaw;
         if (enck.magic === 'ENCKP') {
           if (!decPwInput.value) {
-            appendDecErrorRow(pair.layr.name, 'Requires a security password.');
+            appendDecErrorRow(layrFile.name, 'Requires a security password.');
             continue;
           }
           try {
             enck = await unwrapEnck(enck, decPwInput.value);
           } catch (e) {
-            appendDecErrorRow(pair.layr.name, 'Incorrect password decryption payload.');
+            appendDecErrorRow(layrFile.name, 'Incorrect password decryption payload.');
             continue;
           }
         }
 
         if (enck.magic !== 'ENCK' || !Array.isArray(enck.keys)) {
-          appendDecErrorRow(pair.layr.name, 'Key stack structural mismatch.');
+          appendDecErrorRow(layrFile.name, 'Key stack structural mismatch.');
           continue;
         }
 
         renderStack(decStackEl, enck.layerCount);
-        let dbuf = await pair.layr.arrayBuffer();
-        dbuf = stripStegoWrapper(dbuf);
+        let dbuf = detected.payload;
         let decryptFault = false;
 
         for (let i = enck.layerCount - 1; i >= 0; i--) {
           const stepNum = enck.layerCount - i;
-          decStatus.textContent = `[${pIdx + 1}/${pairs.length}] Decrypting layer ${stepNum}/${enck.layerCount} of ${pair.layr.name}…`;
+          decStatus.textContent = `[${pIdx + 1}/${decFilesList.length}] Decrypting layer ${stepNum}/${enck.layerCount} of ${layrFile.name}…`;
           await animateStep(decStackEl, i, 'active');
-          
+
           try {
             const key = await importKeyB64(enck.keys[i]);
             dbuf = await decryptLayer(dbuf, key);
@@ -1408,7 +1514,7 @@
         }
 
         if (decryptFault) {
-          appendDecErrorRow(pair.layr.name, 'Layer authentication failure (bad key or altered bytes).');
+          appendDecErrorRow(layrFile.name, 'Layer authentication failure (bad key or altered bytes).');
           continue;
         }
 
@@ -1418,16 +1524,16 @@
           const { filename, content } = decodeHeader(dbuf);
           const decCat = categorize(filename);
           const blob = new Blob([content], decCat && decCat.mime ? { type: decCat.mime } : undefined);
-          
+
           appendDecResultRow(filename, blob, decCat);
           solvedCount++;
         } catch (err) {
-          appendDecErrorRow(pair.layr.name, 'Internal payload header unreadable.');
+          appendDecErrorRow(layrFile.name, 'Internal payload header unreadable.');
         }
       }
 
       decResults.classList.add('show');
-      decStatus.textContent = `Done — Successfully processed batch. Recovered ${solvedCount}/${pairs.length} files.`;
+      decStatus.textContent = `Done — Successfully processed batch. Recovered ${solvedCount}/${decFilesList.length} files.`;
       decStatus.classList.add(solvedCount > 0 ? 'ok' : 'error');
     } catch (err) {
       console.error(err);
