@@ -538,6 +538,21 @@
     </div>
 
     <div class="card">
+      <label class="pw-toggle">
+        <input type="checkbox" id="enc-stego-enable">
+        Disguise output as an image
+      </label>
+      <div class="pw-field" id="enc-stego-field">
+        <label class="dropzone" id="enc-stego-dropzone" style="margin-bottom:10px;">
+          <input type="file" id="enc-stego-input" accept="image/*">
+          <p class="dz-title" id="enc-stego-dz-title">Drop a cover image, or click to browse</p>
+          <p class="dz-sub">Reused for every file in this batch — this is what previews show</p>
+        </label>
+        <p class="hint">Output keeps the cover image's extension and opens normally everywhere (Discord, Photos, Files). Your real data rides along after it, invisible to anything except this app's Decrypt tab.</p>
+      </div>
+    </div>
+
+    <div class="card">
       <span class="label">Layer stack</span>
       <div class="cube-grid" id="enc-stack"></div>
       <button class="btn" id="enc-run-btn" disabled>Encrypt batch</button>
@@ -552,8 +567,8 @@
         <span class="label">Encrypted files</span>
         <label class="dropzone" id="dec-dropzone-file">
           <input type="file" id="dec-file-input" multiple>
-          <p class="dz-title" id="dec-dz-file-title">Drop encrypted (.layr) files</p>
-          <p class="dz-sub">Any layer-count</p>
+          <p class="dz-title" id="dec-dz-file-title">Drop encrypted (.layr) or disguised image files</p>
+          <p class="dz-sub">Any layer-count — disguised images are auto-detected</p>
         </label>
       </div>
       <div class="card">
@@ -708,6 +723,30 @@
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     return bytes.buffer;
+  }
+
+  // ---------- steganographic wrapper ----------
+  // Appends the real payload after a normal cover image's own bytes, with a
+  // footer (length + magic) at the very end so decrypt can find it in O(1)
+  // without needing to understand the cover format's own end-of-file marker.
+  // Any standard image viewer just renders the cover and ignores the trailer.
+  const STEGO_MAGIC = new TextEncoder().encode('LYRCSTEG');
+  function wrapAsStego(coverBuf, payloadBuf) {
+    const lenBuf = new Uint8Array(4);
+    new DataView(lenBuf.buffer).setUint32(0, payloadBuf.byteLength, false);
+    return concatBuffers(coverBuf, payloadBuf, lenBuf.buffer, STEGO_MAGIC.buffer);
+  }
+  function stripStegoWrapper(buf) {
+    const footerLen = STEGO_MAGIC.byteLength + 4;
+    if (buf.byteLength < footerLen) return buf;
+    const tail = new Uint8Array(buf, buf.byteLength - STEGO_MAGIC.byteLength);
+    for (let i = 0; i < STEGO_MAGIC.byteLength; i++) {
+      if (tail[i] !== STEGO_MAGIC[i]) return buf;
+    }
+    const len = new DataView(buf, buf.byteLength - footerLen, 4).getUint32(0, false);
+    const payloadStart = buf.byteLength - footerLen - len;
+    if (payloadStart < 0) return buf;
+    return buf.slice(payloadStart, payloadStart + len);
   }
 
   // ---------- file preview helpers ----------
@@ -900,6 +939,11 @@
   const encPwEnable = document.getElementById('enc-pw-enable');
   const encPwField = document.getElementById('enc-pw-field');
   const encPwInput = document.getElementById('enc-pw-input');
+  const encStegoEnable = document.getElementById('enc-stego-enable');
+  const encStegoField = document.getElementById('enc-stego-field');
+  const encStegoDropzone = document.getElementById('enc-stego-dropzone');
+  const encStegoInput = document.getElementById('enc-stego-input');
+  const encStegoDzTitle = document.getElementById('enc-stego-dz-title');
   const encRunBtn = document.getElementById('enc-run-btn');
   const encStatus = document.getElementById('enc-status');
   const encResults = document.getElementById('enc-results');
@@ -907,10 +951,12 @@
 
   let encFilesList = [];
   let encLayerCount = 3;
+  let encStegoCoverFile = null;
   renderStack(encStackEl, encLayerCount);
 
   function updateEncButtonState() {
-    encRunBtn.disabled = encFilesList.length === 0;
+    const stegoOk = !encStegoEnable.checked || !!encStegoCoverFile;
+    encRunBtn.disabled = encFilesList.length === 0 || !stegoOk;
   }
 
   encDropzone.addEventListener('dragover', e => { e.preventDefault(); encDropzone.classList.add('drag'); });
@@ -983,7 +1029,27 @@
     encPwField.classList.toggle('show', encPwEnable.checked);
   });
 
-  function createEncHybridButton(filename, encBlob, enckBlob) {
+  encStegoEnable.addEventListener('change', () => {
+    encStegoField.classList.toggle('show', encStegoEnable.checked);
+    updateEncButtonState();
+  });
+  encStegoDropzone.addEventListener('dragover', e => { e.preventDefault(); encStegoDropzone.classList.add('drag'); });
+  encStegoDropzone.addEventListener('dragleave', () => encStegoDropzone.classList.remove('drag'));
+  encStegoDropzone.addEventListener('drop', e => {
+    e.preventDefault(); encStegoDropzone.classList.remove('drag');
+    if (e.dataTransfer.files.length) { encStegoInput.files = e.dataTransfer.files; handleStegoCover(e.dataTransfer.files[0]); }
+  });
+  encStegoInput.addEventListener('change', () => {
+    if (encStegoInput.files.length) handleStegoCover(encStegoInput.files[0]);
+  });
+  function handleStegoCover(file) {
+    encStegoCoverFile = file;
+    encStegoDzTitle.textContent = file.name;
+    encStegoDzTitle.classList.add('dz-file');
+    updateEncButtonState();
+  }
+
+  function createEncHybridButton(filename, encBlob, enckBlob, payloadExt) {
     const row = document.createElement('div');
     row.className = 'result-row';
 
@@ -1001,7 +1067,7 @@
 
     const encUrl = URL.createObjectURL(encBlob);
     const enckUrl = URL.createObjectURL(enckBlob);
-    const outName1 = filename + '.layr';
+    const outName1 = filename + payloadExt;
     const outName2 = filename + '.enck';
 
     // Click "Save" download both layers and keys instantly.
@@ -1033,7 +1099,7 @@
     const itemEnc = document.createElement('button');
     itemEnc.className = 'hybrid-item';
     itemEnc.type = 'button';
-    itemEnc.textContent = 'Save Payload (.layr)';
+    itemEnc.textContent = 'Save Payload (' + payloadExt + ')';
     itemEnc.onclick = () => { triggerDownload(encUrl, outName1); closeAllHybridMenus(); };
 
     const itemEnck = document.createElement('button');
@@ -1092,10 +1158,22 @@
           enckFileContent = JSON.stringify(enck);
         }
 
-        const encBlob = new Blob([buf], { type: 'application/octet-stream' });
+        let outBuf = buf;
+        let outMime = 'application/octet-stream';
+        let outExt = '.layr';
+        if (encStegoEnable.checked && encStegoCoverFile) {
+          encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Disguising ${file.name} as an image…`;
+          const coverBuf = await encStegoCoverFile.arrayBuffer();
+          outBuf = wrapAsStego(coverBuf, buf);
+          outMime = encStegoCoverFile.type || 'image/jpeg';
+          const coverExt = getExt(encStegoCoverFile.name);
+          outExt = coverExt ? ('.' + coverExt) : '.jpg';
+        }
+
+        const encBlob = new Blob([outBuf], { type: outMime });
         const enckBlob = new Blob([enckFileContent], { type: 'application/json' });
 
-        createEncHybridButton(file.name, encBlob, enckBlob);
+        createEncHybridButton(file.name, encBlob, enckBlob, outExt);
       }
 
       encResults.classList.add('show');
@@ -1173,7 +1251,7 @@
   function matchPairs() {
     const pairs = [];
     decFilesList.forEach(layrFile => {
-      const layrBaseName = layrFile.name.toLowerCase().replace(/\.layr$/, '');
+      const layrBaseName = layrFile.name.toLowerCase().replace(/\.(layr|jpg|jpeg|png|webp|gif|bmp)$/, '');
       let matchedKey = decEnckFilesList.find(enckFile => {
         const enckBaseName = enckFile.name.toLowerCase().replace(/\.enck$/, '').replace(/\.enckp$/, '');
         return enckBaseName === layrBaseName || enckBaseName === layrFile.name.toLowerCase();
@@ -1300,68 +1378,4 @@
             enck = await unwrapEnck(enck, decPwInput.value);
           } catch (e) {
             appendDecErrorRow(pair.layr.name, 'Incorrect password decryption payload.');
-            continue;
-          }
-        }
-
-        if (enck.magic !== 'ENCK' || !Array.isArray(enck.keys)) {
-          appendDecErrorRow(pair.layr.name, 'Key stack structural mismatch.');
-          continue;
-        }
-
-        renderStack(decStackEl, enck.layerCount);
-        let dbuf = await pair.layr.arrayBuffer();
-        let decryptFault = false;
-
-        for (let i = enck.layerCount - 1; i >= 0; i--) {
-          const stepNum = enck.layerCount - i;
-          decStatus.textContent = `[${pIdx + 1}/${pairs.length}] Decrypting layer ${stepNum}/${enck.layerCount} of ${pair.layr.name}…`;
-          await animateStep(decStackEl, i, 'active');
-          
-          try {
-            const key = await importKeyB64(enck.keys[i]);
-            dbuf = await decryptLayer(dbuf, key);
-            await animateStep(decStackEl, i, 'done');
-          } catch (err) {
-            decryptFault = true;
-            break;
-          }
-        }
-
-        if (decryptFault) {
-          appendDecErrorRow(pair.layr.name, 'Layer authentication failure (bad key or altered bytes).');
-          continue;
-        }
-
-        setStackState(decStackEl, enck.layerCount, -1);
-
-        try {
-          const { filename, content } = decodeHeader(dbuf);
-          const decCat = categorize(filename);
-          const blob = new Blob([content], decCat && decCat.mime ? { type: decCat.mime } : undefined);
-          
-          appendDecResultRow(filename, blob, decCat);
-          solvedCount++;
-        } catch (err) {
-          appendDecErrorRow(pair.layr.name, 'Internal payload header unreadable.');
-        }
-      }
-
-      decResults.classList.add('show');
-      decStatus.textContent = `Done — Successfully processed batch. Recovered ${solvedCount}/${pairs.length} files.`;
-      decStatus.classList.add(solvedCount > 0 ? 'ok' : 'error');
-    } catch (err) {
-      console.error(err);
-      decStatus.textContent = 'Batch decryption sequence aborted: ' + err.message;
-      decStatus.classList.add('error');
-    } finally {
-      decRunBtn.disabled = false;
-    }
-  });
-  } catch (err) {
-    console.error('LayerCrypt setup failed:', err);
-  }
-})();
-</script>
-</body>
-</html>
+    ... (3 KB left)
