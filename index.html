@@ -1378,4 +1378,69 @@
             enck = await unwrapEnck(enck, decPwInput.value);
           } catch (e) {
             appendDecErrorRow(pair.layr.name, 'Incorrect password decryption payload.');
-    ... (3 KB left)
+            continue;
+          }
+        }
+
+        if (enck.magic !== 'ENCK' || !Array.isArray(enck.keys)) {
+          appendDecErrorRow(pair.layr.name, 'Key stack structural mismatch.');
+          continue;
+        }
+
+        renderStack(decStackEl, enck.layerCount);
+        let dbuf = await pair.layr.arrayBuffer();
+        dbuf = stripStegoWrapper(dbuf);
+        let decryptFault = false;
+
+        for (let i = enck.layerCount - 1; i >= 0; i--) {
+          const stepNum = enck.layerCount - i;
+          decStatus.textContent = `[${pIdx + 1}/${pairs.length}] Decrypting layer ${stepNum}/${enck.layerCount} of ${pair.layr.name}…`;
+          await animateStep(decStackEl, i, 'active');
+          
+          try {
+            const key = await importKeyB64(enck.keys[i]);
+            dbuf = await decryptLayer(dbuf, key);
+            await animateStep(decStackEl, i, 'done');
+          } catch (err) {
+            decryptFault = true;
+            break;
+          }
+        }
+
+        if (decryptFault) {
+          appendDecErrorRow(pair.layr.name, 'Layer authentication failure (bad key or altered bytes).');
+          continue;
+        }
+
+        setStackState(decStackEl, enck.layerCount, -1);
+
+        try {
+          const { filename, content } = decodeHeader(dbuf);
+          const decCat = categorize(filename);
+          const blob = new Blob([content], decCat && decCat.mime ? { type: decCat.mime } : undefined);
+          
+          appendDecResultRow(filename, blob, decCat);
+          solvedCount++;
+        } catch (err) {
+          appendDecErrorRow(pair.layr.name, 'Internal payload header unreadable.');
+        }
+      }
+
+      decResults.classList.add('show');
+      decStatus.textContent = `Done — Successfully processed batch. Recovered ${solvedCount}/${pairs.length} files.`;
+      decStatus.classList.add(solvedCount > 0 ? 'ok' : 'error');
+    } catch (err) {
+      console.error(err);
+      decStatus.textContent = 'Batch decryption sequence aborted: ' + err.message;
+      decStatus.classList.add('error');
+    } finally {
+      decRunBtn.disabled = false;
+    }
+  });
+  } catch (err) {
+    console.error('LayerCrypt setup failed:', err);
+  }
+})();
+</script>
+</body>
+</html>
