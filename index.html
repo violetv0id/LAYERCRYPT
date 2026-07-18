@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>LAYERCRYPT — nested file encryption</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0a0c0b;
+    --surface: #121512;
+    --surface-2: #171b17;
+    --border: #262c25;
+    --text: #e9ede6;
+    --text-muted: #7d8a78;
+    --text-dim: #4d5749;
+    --lime: #c8ff4d;
+    --lime-dim: #8fb838;
+    --blue: #4fb4ff;
+    --blue-dim: #3a7ea3;
+    --danger: #ff6b5e;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'Inter', sans-serif;
+  }
+
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--sans);
+    min-height:100vh;
+    padding:32px 20px 80px;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .wrap{max-width:760px;margin:0 auto;}
+
+  header{margin-bottom:36px;}
+  .eyebrow{
+    font-family:var(--mono);
+    font-size:11px;
+    letter-spacing:0.18em;
+    color:var(--lime);
+    text-transform:uppercase;
+    margin:0 0 10px;
+  }
+  h1{
+    font-family:var(--mono);
+    font-weight:700;
+    font-size:clamp(28px,6vw,40px);
+    letter-spacing:-0.01em;
+    margin:0 0 12px;
+    line-height:1.05;
+  }
+  h1 span{color:var(--text-dim);}
+  .sub{
+    color:var(--text-muted);
+    font-size:14.5px;
+    line-height:1.55;
+    max-width:56ch;
+    margin:0;
+  }
+
+  .tabs{
+    display:flex;
+    gap:2px;
+    background:var(--border);
+    padding:2px;
+    border-radius:10px;
+    margin:28px 0 24px;
+  }
+  .tab{
+    flex:1;
+    background:var(--surface);
+    border:none;
+    color:var(--text-muted);
+    font-family:var(--mono);
+    font-size:12.5px;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    padding:12px 0;
+    border-radius:8px;
+    cursor:pointer;
+    transition:background .15s ease, color .15s ease;
+  }
+  .tab.active{background:var(--surface-2);color:var(--text);}
+  .tab:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+  .panel{display:none;}
+  .panel.active{display:block;}
+
+  .card{
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:14px;
+    padding:22px;
+    margin-bottom:16px;
+  }
+
+  .label{
+    font-family:var(--mono);
+    font-size:11px;
+    letter-spacing:0.1em;
+    text-transform:uppercase;
+    color:var(--text-muted);
+    display:block;
+    margin-bottom:10px;
+  }
+
+  .dropzone{
+    border:1.5px dashed var(--border);
+    border-radius:10px;
+    padding:26px 18px;
+    text-align:center;
+    cursor:pointer;
+    transition:border-color .15s ease, background .15s ease;
+    position:relative;
+    display:block;
+  }
+  .dropzone:hover, .dropzone.drag{
+    border-color:var(--lime-dim);
+    background:rgba(200,255,77,0.03);
+  }
+  .dropzone input{
+    position:absolute;inset:0;opacity:0;cursor:pointer;
+    -webkit-appearance: none;
+  }
+  .dz-title{font-size:14px;color:var(--text);margin:0 0 4px;}
+  .dz-sub{font-size:12.5px;color:var(--text-dim);margin:0;}
+  .dz-file{
+    font-family:var(--mono);
+    font-size:13px;
+    color:var(--lime);
+    margin:0;
+    word-break:break-all;
+  }
+
+  .row{display:flex;gap:14px;flex-wrap:wrap;}
+  .row .card{flex:1;min-width:220px;}
+
+  .stepper{
+    display:flex;align-items:center;gap:12px;
+  }
+  .stepper button{
+    width:36px;height:36px;
+    background:var(--surface-2);
+    border:1px solid var(--border);
+    color:var(--text);
+    font-family:var(--mono);
+    font-size:16px;
+    border-radius:8px;
+    cursor:pointer;
+  }
+  .stepper button:hover{border-color:var(--lime-dim);color:var(--lime);}
+  .stepper button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+  .stepper .count{
+    font-family:var(--mono);
+    font-size:22px;
+    font-weight:600;
+    min-width:42px;
+    text-align:center;
+  }
+  .count-input{
+    font-family:var(--mono);
+    font-size:22px;
+    font-weight:600;
+    width:64px;
+    text-align:center;
+    background:var(--surface-2);
+    border:1px solid var(--border);
+    color:var(--text);
+    border-radius:8px;
+    padding:6px 0;
+    -moz-appearance:textfield;
+  }
+  .count-input::-webkit-outer-spin-button,
+  .count-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+  .count-input:focus-visible{outline:2px solid var(--blue);outline-offset:1px;}
+  .hint{font-size:12px;color:var(--text-dim);margin-top:10px;}
+
+  .pw-toggle{
+    display:flex;align-items:center;gap:10px;
+    font-size:13.5px;color:var(--text-muted);
+    cursor:pointer;margin-bottom:14px;user-select:none;
+  }
+  .pw-toggle input{accent-color:var(--lime);width:16px;height:16px;}
+  .pw-field{display:none;}
+  .pw-field.show{display:block;}
+  input[type="password"], input[type="text"].pw-input{
+    width:100%;
+    background:var(--surface-2);
+    border:1px solid var(--border);
+    color:var(--text);
+    font-family:var(--mono);
+    font-size:14px;
+    padding:11px 12px;
+    border-radius:8px;
+  }
+  input[type="password"]:focus, input.pw-input:focus{
+    outline:2px solid var(--blue);outline-offset:1px;border-color:transparent;
+  }
+
+  .cube-grid{
+    display:grid;
+    width:100%;
+    max-width:280px;
+    aspect-ratio:1/1;
+    margin:18px auto 4px;
+  }
+  .plate{
+    border-radius:7px;
+    background:var(--surface-2);
+    border:1px solid var(--border);
+    opacity:0.4;
+    transform:scale(0.9);
+    transition:opacity .12s ease, transform .12s ease, background .12s ease, border-color .12s ease;
+    position:relative;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+  .plate.ghost{
+    opacity:1;
+    transform:none;
+    background:transparent;
+    border:1.5px dashed var(--border);
+  }
+  .plate .n{
+    font-family:var(--mono);font-size:9px;color:var(--text-dim);
+    letter-spacing:0.02em;
+  }
+  .plate.done{
+    opacity:1;transform:scale(1);
+    background:linear-gradient(135deg, rgba(200,255,77,0.16), rgba(79,180,255,0.12));
+    border-color:var(--lime-dim);
+  }
+  .plate.done .n{color:var(--lime);}
+  .plate.active{
+    opacity:1;transform:scale(1);
+    border-color:var(--blue);
+    background:rgba(79,180,255,0.10);
+  }
+  .plate.active .n{color:var(--blue);}
+
+  .btn{
+    width:100%;
+    background:var(--lime);
+    color:#0a0c0b;
+    border:none;
+    font-family:var(--mono);
+    font-weight:600;
+    font-size:14px;
+    letter-spacing:0.03em;
+    text-transform:uppercase;
+    padding:14px;
+    border-radius:10px;
+    cursor:pointer;
+    transition:transform .1s ease, background .15s ease;
+    margin-top:6px;
+  }
+  .btn:hover:not(:disabled){background:#d7ff77;}
+  .btn:active:not(:disabled){transform:scale(0.99);}
+  .btn:disabled{background:var(--surface-2);color:var(--text-dim);cursor:not-allowed;}
+  .btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+
+  .status{
+    font-family:var(--mono);
+    font-size:12.5px;
+    color:var(--text-muted);
+    margin-top:12px;
+    min-height:16px;
+    word-break:break-all;
+  }
+  .status.error{color:var(--danger);}
+  .status.ok{color:var(--lime);}
+
+  .results{display:none;margin-top:16px;}
+  .results.show{display:block;}
+  .result-row{
+    display:flex;align-items:center;justify-content:space-between;
+    gap:12px;
+    background:var(--surface-2);
+    border:1px solid var(--border);
+    border-radius:9px;
+    padding:12px 14px;
+    margin-bottom:8px;
+  }
+  .result-row .fname{
+    font-family:var(--mono);font-size:12.5px;color:var(--text);
+    word-break:break-all;
+    padding-right:8px;
+  }
+  .result-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;}
+  .result-row a{
+    font-family:var(--mono);font-size:11.5px;
+    color:var(--bg);background:var(--blue);
+    text-decoration:none;padding:7px 12px;border-radius:6px;
+    letter-spacing:0.04em;text-transform:uppercase;
+    white-space:nowrap;
+    cursor:pointer;
+  }
+  .result-row a:hover{background:#7ecaff;}
+  
+  .btn-mini{
+    background:var(--surface);
+    border:1px solid var(--border);
+    color:var(--text-muted);
+    font-family:var(--mono);font-size:11.5px;
+    letter-spacing:0.04em;text-transform:uppercase;
+    padding:7px 12px;border-radius:6px;
+    cursor:pointer;white-space:nowrap;
+    transition:border-color .15s ease, color .15s ease;
+  }
+  .btn-mini:hover{border-color:var(--lime-dim);color:var(--lime);}
+  .btn-mini:focus-visible{outline:2px solid var(--blue);outline-offset:1px;}
+
+  /* ---- hybrid dropdown split button ---- */
+  .hybrid-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    background: var(--blue);
+    border-radius: 6px;
+    z-index: 10;
+  }
+  .hybrid-main {
+    color: var(--bg);
+    background: transparent;
+    border: none;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 7px 12px;
+    cursor: pointer;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border-right: 1px solid rgba(10,12,11,0.18);
+    border-top-left-radius: 6px;
+    border-bottom-left-radius: 6px;
+  }
+  .hybrid-main:hover { background: rgba(255,255,255,0.15); }
+  .hybrid-toggle {
+    color: var(--bg);
+    background: transparent;
+    border: none;
+    padding: 7px 8px;
+    cursor: pointer;
+    font-size: 10px;
+    display: flex;
+    align-items: center;
+    border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px;
+  }
+  .hybrid-toggle:hover { background: rgba(255,255,255,0.15); }
+  .hybrid-menu {
+    display: none;
+    position: absolute;
+    right: 0;
+    top: 100%;
+    margin-top: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    min-width: 150px;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.6);
+    overflow: hidden;
+    z-index: 200;
+  }
+  .hybrid-btn:hover .hybrid-menu,
+  .hybrid-menu.open { display: block; }
+  .hybrid-item {
+    display: block;
+    width: 100%;
+    padding: 9px 12px;
+    text-align: left;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background .1s, color .1s;
+  }
+  .hybrid-item:hover { background: var(--surface-2); color: var(--text); }
+
+  /* ---- staging queue styling ---- */
+  .queue-list {
+    margin-top: 14px;
+    max-height: 120px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    padding: 4px;
+  }
+  .queue-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 8px;
+  }
+  .queue-item:not(:last-child) { border-bottom: 1px solid rgba(38,44,37,0.4); }
+  .queue-item .q-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-muted);
+    word-break: break-all;
+    padding-right: 10px;
+  }
+  .queue-item .q-size {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+
+  /* ---- preview modal ---- */
+  .preview-overlay{
+    display:none;position:fixed;inset:0;z-index:1000;
+    background:rgba(6,8,6,0.72);
+    -webkit-backdrop-filter:blur(3px);
+    backdrop-filter:blur(3px);
+    align-items:center;justify-content:center;
+    padding:24px;
+  }
+  .preview-overlay.show{display:flex;}
+  .preview-modal{
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:14px;
+    width:100%;max-width:880px;max-height:85vh;
+    display:flex;flex-direction:column;
+    overflow:hidden;
+  }
+  .preview-header{
+    display:flex;align-items:center;justify-content:space-between;
+    gap:12px;padding:13px 16px;
+    border-bottom:1px solid var(--border);
+    flex-shrink:0;
+  }
+  .preview-header .fname{
+    font-family:var(--mono);font-size:12.5px;color:var(--text-muted);
+    word-break:break-all;
+  }
+  .preview-close{
+    background:var(--surface-2);border:1px solid var(--border);
+    color:var(--text-muted);width:30px;height:30px;
+    border-radius:8px;cursor:pointer;font-size:15px;line-height:1;
+    flex-shrink:0;
+  }
+  .preview-close:hover{color:var(--danger);border-color:var(--danger);}
+  .preview-body{
+    flex:1;overflow:auto;
+    background:var(--bg);
+    display:flex;align-items:center;justify-content:center;
+  }
+  .preview-body.is-text{align-items:stretch;justify-content:stretch;}
+  .preview-body img{max-width:100%;max-height:75vh;object-fit:contain;}
+  .preview-body video{max-width:100%;max-height:75vh;}
+  .preview-body audio{width:min(420px, 80%);margin:56px auto;}
+  .preview-text{
+    margin:0;padding:18px 20px;
+    font-family:var(--mono);font-size:12.5px;line-height:1.6;
+    color:var(--text);white-space:pre-wrap;word-break:break-word;
+    width:100%;box-sizing:border-box;
+  }
+  .preview-fallback{
+    padding:48px 32px;text-align:center;
+    color:var(--text-muted);font-size:13.5px;line-height:1.65;
+    max-width:44ch;
+  }
+  .preview-fallback strong{color:var(--text);}
+
+  footer{
+    margin-top:40px;
+    font-size:12px;
+    color:var(--text-dim);
+    line-height:1.6;
+  }
+  footer strong{color:var(--text-muted);}
+
+  @media (max-width:480px){
+    body{padding:24px 14px 60px;}
+    .row{flex-direction:column;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <p class="eyebrow">// nested symmetric encryption</p>
+    <h1>LAYER<span>CRYPT</span></h1>
+    <p class="sub">Wrap your assets in any number of independent AES-256-GCM encryption passes. Each layer gets its own random key. The keys are bundled, in order, into a single <strong style="color:var(--text)">.enck</strong> file — lock that down separately (optionally with a password) and neither piece is useful without the other.</p>
+  </header>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-tab="encrypt" role="tab" aria-selected="true">Encrypt</button>
+    <button class="tab" data-tab="decrypt" role="tab" aria-selected="false">Decrypt</button>
+  </div>
+
+  <section class="panel active" id="panel-encrypt">
+    <div class="card">
+      <span class="label">Files to encrypt</span>
+      <label class="dropzone" id="enc-dropzone">
+        <input type="file" id="enc-file-input" multiple>
+        <p class="dz-title" id="enc-dz-title">Drop files here, or click to browse</p>
+        <p class="dz-sub" id="enc-dz-sub">Images, text, video, audio — select one or many</p>
+      </label>
+      <div class="queue-list" id="enc-queue" style="display:none;"></div>
+      <button type="button" class="btn-mini" id="enc-view-btn" style="display:none;margin-top:10px;">View original</button>
+    </div>
+
+    <div class="row">
+      <div class="card">
+        <span class="label">Layers</span>
+        <div class="stepper">
+          <button type="button" id="enc-layer-minus" aria-label="Decrease layers">−</button>
+          <input type="number" class="count-input" id="enc-layer-count" value="3" min="1" max="300">
+          <button type="button" id="enc-layer-plus" aria-label="Increase layers">+</button>
+        </div>
+        <p class="hint">One randomly generated key per layer. Up to 300.</p>
+      </div>
+      <div class="card">
+        <label class="pw-toggle">
+          <input type="checkbox" id="enc-pw-enable">
+          Password-protect the .enck file
+        </label>
+        <div class="pw-field" id="enc-pw-field">
+          <input type="password" id="enc-pw-input" placeholder="Password" autocomplete="new-password">
+          <p class="hint">Without this, the .enck file alone can decrypt your files.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <span class="label">Layer stack</span>
+      <div class="cube-grid" id="enc-stack"></div>
+      <button class="btn" id="enc-run-btn" disabled>Encrypt batch</button>
+      <p class="status" id="enc-status"></p>
+      <div class="results" id="enc-results"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-decrypt">
+    <div class="row">
+      <div class="card">
+        <span class="label">Encrypted files</span>
+        <label class="dropzone" id="dec-dropzone-file">
+          <input type="file" id="dec-file-input" multiple>
+          <p class="dz-title" id="dec-dz-file-title">Drop encrypted (.layr) files</p>
+          <p class="dz-sub">Any layer-count</p>
+        </label>
+      </div>
+      <div class="card">
+        <span class="label">.enck key files</span>
+        <label class="dropzone" id="dec-dropzone-enck">
+          <input type="file" id="dec-enck-input" accept=".enck" multiple>
+          <p class="dz-title" id="dec-dz-enck-title">Drop matching .enck files</p>
+          <p class="dz-sub">Same ones made during encryption</p>
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="queue-list" id="dec-queue" style="display:none; margin-bottom:16px;"></div>
+      
+      <div class="pw-field show" id="dec-pw-field" style="display:none; margin-bottom:16px;">
+        <span class="label">Password</span>
+        <input type="password" id="dec-pw-input" placeholder="Password for protected keys" autocomplete="current-password">
+      </div>
+      
+      <span class="label">Layer stack</span>
+      <div class="cube-grid" id="dec-stack"></div>
+      <button class="btn" id="dec-run-btn" disabled>Decrypt batch</button>
+      <p class="status" id="dec-status"></p>
+      <div class="results" id="dec-results"></div>
+    </div>
+  </section>
+
+  <div class="preview-overlay" id="preview-overlay">
+    <div class="preview-modal">
+      <div class="preview-header">
+        <span class="fname" id="preview-fname"></span>
+        <button type="button" class="preview-close" id="preview-close" aria-label="Close preview">✕</button>
+      </div>
+      <div class="preview-body" id="preview-body"></div>
+    </div>
+  </div>
+
+  <footer>
+    <strong>How it works:</strong> every layer is its own AES-256-GCM pass with a fresh random key and nonce — decryption fails loudly (not silently) if a key, layer order, or byte is wrong, since GCM authenticates as well as encrypts. Nothing here ever leaves your browser: files are processed locally and never uploaded anywhere.
+  </footer>
+
+</div>
+
+<script>
+(() => {
+  // ---------- tabs (wired first and outside the try block below, so a
+  // later error in crypto/preview setup can never disable tab switching) ----------
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected','false'); });
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      tab.setAttribute('aria-selected','true');
+      document.getElementById('panel-' + tab.dataset.tab).classList.add('active');
+    });
+  });
+
+  try {
+  const subtle = window.crypto.subtle;
+
+  // ---------- shared crypto helpers ----------
+  function concatBuffers(...arrs) {
+    const total = arrs.reduce((s, a) => s + a.byteLength, 0);
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const a of arrs) { out.set(new Uint8Array(a), off); off += a.byteLength; }
+    return out.buffer;
+  }
+
+  function encodeHeader(filename, contentBuf) {
+    const nameBytes = new TextEncoder().encode(filename);
+    const lenBuf = new Uint8Array(2);
+    new DataView(lenBuf.buffer).setUint16(0, nameBytes.byteLength, false);
+    return concatBuffers(lenBuf.buffer, nameBytes.buffer, contentBuf);
+  }
+
+  function decodeHeader(buf) {
+    const dv = new DataView(buf);
+    const nameLen = dv.getUint16(0, false);
+    const nameBytes = new Uint8Array(buf, 2, nameLen);
+    const filename = new TextDecoder().decode(nameBytes);
+    const content = buf.slice(2 + nameLen);
+    return { filename, content };
+  }
+
+  async function generateLayerKey() {
+    return subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  }
+  async function exportKeyB64(key) {
+    const raw = await subtle.exportKey('raw', key);
+    return arrayBufferToBase64(raw);
+  }
+  async function importKeyB64(b64) {
+    const raw = base64ToArrayBuffer(b64);
+    return subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  }
+  async function encryptLayer(buf, key) {
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, key, buf);
+    return concatBuffers(iv.buffer, ct);
+  }
+  async function decryptLayer(buf, key) {
+    const iv = buf.slice(0, 12);
+    const ct = buf.slice(12);
+    return subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(iv) }, key, ct);
+  }
+
+  async function deriveKeyFromPassword(password, salt) {
+    const baseKey = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    return subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+  async function wrapEnck(enckObj, password) {
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKeyFromPassword(password, salt);
+    const plaintext = new TextEncoder().encode(JSON.stringify(enckObj));
+    const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+    return {
+      magic: 'ENCKP', version: 1,
+      salt: arrayBufferToBase64(salt.buffer),
+      iv: arrayBufferToBase64(iv.buffer),
+      data: arrayBufferToBase64(ct),
+    };
+  }
+  async function unwrapEnck(wrapped, password) {
+    const salt = new Uint8Array(base64ToArrayBuffer(wrapped.salt));
+    const iv = new Uint8Array(base64ToArrayBuffer(wrapped.iv));
+    const key = await deriveKeyFromPassword(password, salt);
+    const ct = base64ToArrayBuffer(wrapped.data);
+    const pt = await subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+
+  function arrayBufferToBase64(buf) {
+    let binary = '';
+    const bytes = new Uint8Array(buf);
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+  function base64ToArrayBuffer(b64) {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  // ---------- file preview helpers ----------
+  const TEXT_EXT = new Set([
+    'txt','md','markdown','cs','csx','js','mjs','cjs','ts','tsx','json','jsonc',
+    'py','java','go','rs','c','h','hpp','cpp','cc','sh','bash','zsh','yml','yaml',
+    'xml','html','htm','css','scss','less','csv','tsv','ini','cfg','toml','log',
+    'sql','rb','php','swift','kt','lua','ps1','bat','gd','shader','glsl','hlsl'
+  ]);
+  const IMAGE_MIME = {
+    png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', gif:'image/gif',
+    webp:'image/webp', bmp:'image/bmp', svg:'image/svg+xml',
+    heic:'image/heic', heif:'image/heif'
+  };
+  const VIDEO_MIME = { mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime', webm:'video/webm', mkv:'video/x-matroska' };
+  const AUDIO_MIME = { mp3:'audio/mpeg', wav:'audio/wav', ogg:'audio/ogg', m4a:'audio/mp4', flac:'audio/flac', aac:'audio/aac' };
+
+  function getExt(filename) {
+    const m = /\.([^.\/\\]+)$/.exec(filename || '');
+    return m ? m[1].toLowerCase() : '';
+  }
+  function categorize(filename) {
+    const ext = getExt(filename);
+    if (TEXT_EXT.has(ext)) return { type: 'text' };
+    if (IMAGE_MIME[ext]) return { type: 'image', mime: IMAGE_MIME[ext] };
+    if (VIDEO_MIME[ext]) return { type: 'video', mime: VIDEO_MIME[ext] };
+    if (AUDIO_MIME[ext]) return { type: 'audio', mime: AUDIO_MIME[ext] };
+    return null;
+  }
+
+  const previewOverlay = document.getElementById('preview-overlay');
+  const previewBody = document.getElementById('preview-body');
+  const previewFname = document.getElementById('preview-fname');
+  const previewCloseBtn = document.getElementById('preview-close');
+  let currentPreviewUrl = null;
+
+  function showPreviewFallback(html) {
+    previewBody.innerHTML = `<div class="preview-fallback">${html}</div>`;
+  }
+
+  async function openPreview(filename, blob) {
+    const cat = categorize(filename);
+    previewFname.textContent = filename;
+    previewBody.className = 'preview-body';
+    previewBody.innerHTML = '';
+    if (currentPreviewUrl) { URL.revokeObjectURL(currentPreviewUrl); currentPreviewUrl = null; }
+    previewOverlay.classList.add('show');
+
+    if (!cat) {
+      showPreviewFallback('No preview available for this file type.');
+      return;
+    }
+
+    if (cat.type === 'text') {
+      previewBody.classList.add('is-text');
+      let text = '';
+      try { text = await blob.text(); } catch (e) { text = ''; }
+      const MAX_CHARS = 500000;
+      let truncated = false;
+      if (text.length > MAX_CHARS) { text = text.slice(0, MAX_CHARS); truncated = true; }
+      const pre = document.createElement('pre');
+      pre.className = 'preview-text';
+      pre.textContent = text + (truncated ? '\n\n… truncated for preview — save the file to see the rest.' : '');
+      previewBody.appendChild(pre);
+      return;
+    }
+
+    const url = URL.createObjectURL(blob);
+    currentPreviewUrl = url;
+    const ext = getExt(filename);
+
+    if (cat.type === 'image') {
+      const img = document.createElement('img');
+      img.alt = filename;
+      img.onerror = () => {
+        const isHeic = ext === 'heic' || ext === 'heif';
+        showPreviewFallback(
+          `This browser can't decode <strong>.${ext}</strong> images directly.` +
+          (isHeic ? ' HEIC/HEIF is Apple\u2019s photo format, and most desktop browsers don\u2019t support it natively.' : '') +
+          ' Save the file and open it in your OS image viewer instead.'
+        );
+      };
+      img.src = url;
+      previewBody.appendChild(img);
+    } else if (cat.type === 'video') {
+      const video = document.createElement('video');
+      video.controls = true;
+      video.onerror = () => showPreviewFallback(`This browser can't play this video's codec or container. Save it and open with a native player instead.`);
+      video.src = url;
+      previewBody.appendChild(video);
+    } else if (cat.type === 'audio') {
+      const audio = document.createElement('audio');
+      audio.controls = true;
+      audio.onerror = () => showPreviewFallback(`This browser can't play this audio format. Save it and open with a native player instead.`);
+      audio.src = url;
+      previewBody.appendChild(audio);
+    }
+  }
+
+  function closePreview() {
+    previewOverlay.classList.remove('show');
+    previewBody.innerHTML = '';
+    if (currentPreviewUrl) { URL.revokeObjectURL(currentPreviewUrl); currentPreviewUrl = null; }
+  }
+  previewCloseBtn.addEventListener('click', closePreview);
+  previewOverlay.addEventListener('click', e => { if (e.target === previewOverlay) closePreview(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(); });
+
+  // ---------- grid rendering ----------
+  function computeGrid(n) {
+    const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+    const rows = Math.max(1, Math.ceil(n / cols));
+    return { cols, rows, total: cols * rows };
+  }
+
+  function renderStack(container, count) {
+    container.innerHTML = '';
+    if (count <= 0) {
+      container.style.gridTemplateColumns = '';
+      container.style.gridTemplateRows = '';
+      return;
+    }
+    const { cols, rows, total } = computeGrid(count);
+    container.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+    container.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+    const gap = cols > 15 ? 1 : cols > 8 ? 2 : 4;
+    container.style.gap = gap + 'px';
+    const showLabels = cols <= 10;
+
+    for (let i = 0; i < total; i++) {
+      const cell = document.createElement('div');
+      if (i < count) {
+        cell.className = 'plate';
+        cell.dataset.index = i;
+        if (showLabels) {
+          const n = document.createElement('span');
+          n.className = 'n';
+          n.textContent = i + 1;
+          cell.appendChild(n);
+        }
+      } else {
+        cell.className = 'plate ghost';
+      }
+      container.appendChild(cell);
+    }
+  }
+
+  function setStackState(container, doneUpTo, activeIndex) {
+    const plates = container.querySelectorAll('.plate:not(.ghost)');
+    plates.forEach((plate, i) => {
+      plate.classList.toggle('done', i < doneUpTo);
+      plate.classList.toggle('active', i === activeIndex);
+    });
+  }
+
+  const STEP_DELAY_MS = 3;
+  async function animateStep(container, index, mark) {
+    setStackState(container, mark === 'done' ? index + 1 : index, index);
+    await new Promise(r => setTimeout(r, STEP_DELAY_MS));
+  }
+
+  function formatBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1024*1024) return (n/1024).toFixed(1) + ' KB';
+    if (n < 1024*1024*1024) return (n/1024/1024).toFixed(1) + ' MB';
+    return (n/1024/1024/1024).toFixed(2) + ' GB';
+  }
+
+  function triggerDownload(url, filename) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function closeAllHybridMenus() {
+    document.querySelectorAll('.hybrid-menu.open').forEach(m => m.classList.remove('open'));
+  }
+  document.addEventListener('click', closeAllHybridMenus);
+
+  // ================= ENCRYPT PANEL =================
+  const encDropzone = document.getElementById('enc-dropzone');
+  const encFileInput = document.getElementById('enc-file-input');
+  const encDzTitle = document.getElementById('enc-dz-title');
+  const encDzSub = document.getElementById('enc-dz-sub');
+  const encQueue = document.getElementById('enc-queue');
+  const encLayerCountEl = document.getElementById('enc-layer-count');
+  const encPwEnable = document.getElementById('enc-pw-enable');
+  const encPwField = document.getElementById('enc-pw-field');
+  const encPwInput = document.getElementById('enc-pw-input');
+  const encRunBtn = document.getElementById('enc-run-btn');
+  const encStatus = document.getElementById('enc-status');
+  const encResults = document.getElementById('enc-results');
+  const encStackEl = document.getElementById('enc-stack');
+
+  let encFilesList = [];
+  let encLayerCount = 3;
+  renderStack(encStackEl, encLayerCount);
+
+  function updateEncButtonState() {
+    encRunBtn.disabled = encFilesList.length === 0;
+  }
+
+  encDropzone.addEventListener('dragover', e => { e.preventDefault(); encDropzone.classList.add('drag'); });
+  encDropzone.addEventListener('dragleave', () => encDropzone.classList.remove('drag'));
+  encDropzone.addEventListener('drop', e => {
+    e.preventDefault(); encDropzone.classList.remove('drag');
+    if (e.dataTransfer.files.length) { encFileInput.files = e.dataTransfer.files; handleEncFiles(e.dataTransfer.files); }
+  });
+  encFileInput.addEventListener('change', () => {
+    if (encFileInput.files.length) handleEncFiles(encFileInput.files);
+  });
+
+  function handleEncFiles(files) {
+    encFilesList = Array.from(files);
+    encResults.classList.remove('show');
+    encResults.innerHTML = '';
+    encStatus.textContent = '';
+    
+    if (encFilesList.length === 0) {
+      encDzTitle.textContent = "Drop files here, or click to browse";
+      encDzTitle.classList.remove('dz-file');
+      encDzSub.style.display = 'block';
+      encQueue.style.display = 'none';
+    } else if (encFilesList.length === 1) {
+      const file = encFilesList[0];
+      encDzTitle.textContent = file.name;
+      encDzTitle.classList.add('dz-file');
+      encDzSub.textContent = formatBytes(file.size);
+      encDzSub.style.display = 'block';
+      encQueue.style.display = 'none';
+    } else {
+      encDzTitle.textContent = `${encFilesList.length} files selected`;
+      encDzTitle.classList.add('dz-file');
+      encDzSub.style.display = 'none';
+      
+      encQueue.innerHTML = '';
+      encFilesList.forEach(file => {
+        const item = document.createElement('div');
+        item.className = 'queue-item';
+        item.innerHTML = `<span class="q-name">${file.name}</span><span class="q-size">${formatBytes(file.size)}</span>`;
+        encQueue.appendChild(item);
+      });
+      encQueue.style.display = 'block';
+    }
+
+    const encViewBtn = document.getElementById('enc-view-btn');
+    if (encFilesList.length === 1 && categorize(encFilesList[0].name)) {
+      encViewBtn.style.display = '';
+      encViewBtn.onclick = () => openPreview(encFilesList[0].name, encFilesList[0]);
+    } else {
+      encViewBtn.style.display = 'none';
+    }
+    updateEncButtonState();
+  }
+
+  function setEncLayerCount(n) {
+    n = Math.round(n);
+    if (isNaN(n)) n = 1;
+    n = Math.max(1, Math.min(300, n));
+    encLayerCount = n;
+    encLayerCountEl.value = n;
+    renderStack(encStackEl, n);
+  }
+  document.getElementById('enc-layer-minus').addEventListener('click', () => setEncLayerCount(encLayerCount - 1));
+  document.getElementById('enc-layer-plus').addEventListener('click', () => setEncLayerCount(encLayerCount + 1));
+  encLayerCountEl.addEventListener('change', () => setEncLayerCount(parseInt(encLayerCountEl.value, 10)));
+  encLayerCountEl.addEventListener('blur', () => setEncLayerCount(parseInt(encLayerCountEl.value, 10) || 1));
+
+  encPwEnable.addEventListener('change', () => {
+    encPwField.classList.toggle('show', encPwEnable.checked);
+  });
+
+  function createEncHybridButton(filename, encBlob, enckBlob) {
+    const row = document.createElement('div');
+    row.className = 'result-row';
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'fname';
+    nameSpan.textContent = filename;
+    row.appendChild(nameSpan);
+
+    const hybridContainer = document.createElement('div');
+    hybridContainer.className = 'hybrid-btn';
+
+    const mainBtn = document.createElement('button');
+    mainBtn.className = 'hybrid-main';
+    mainBtn.textContent = 'Save';
+
+    const encUrl = URL.createObjectURL(encBlob);
+    const enckUrl = URL.createObjectURL(enckBlob);
+    const outName1 = filename + '.layr';
+    const outName2 = filename + '.enck';
+
+    // Click "Save" download both layers and keys instantly.
+    // Both triggerDownload() calls stay synchronous in this same click
+    // handler on purpose — iOS Safari drops a download that fires from a
+    // setTimeout callback because it's no longer inside the user gesture.
+    mainBtn.onclick = () => {
+      triggerDownload(encUrl, outName1);
+      triggerDownload(enckUrl, outName2);
+    };
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.className = 'hybrid-toggle';
+    toggleBtn.type = 'button';
+    toggleBtn.textContent = '▾';
+
+    const menu = document.createElement('div');
+    menu.className = 'hybrid-menu';
+
+    // :hover never fires on iOS touch, so the toggle also needs an explicit
+    // tap handler that flips a .open class (see closeAllHybridMenus below).
+    toggleBtn.onclick = (e) => {
+      e.stopPropagation();
+      const willOpen = !menu.classList.contains('open');
+      closeAllHybridMenus();
+      if (willOpen) menu.classList.add('open');
+    };
+
+    const itemEnc = document.createElement('button');
+    itemEnc.className = 'hybrid-item';
+    itemEnc.type = 'button';
+    itemEnc.textContent = 'Save Payload (.layr)';
+    itemEnc.onclick = () => { triggerDownload(encUrl, outName1); closeAllHybridMenus(); };
+
+    const itemEnck = document.createElement('button');
+    itemEnck.className = 'hybrid-item';
+    itemEnck.type = 'button';
+    itemEnck.textContent = 'Save Key (.enck)';
+    itemEnck.onclick = () => { triggerDownload(enckUrl, outName2); closeAllHybridMenus(); };
+
+    menu.appendChild(itemEnc);
+    menu.appendChild(itemEnck);
+
+    hybridContainer.appendChild(mainBtn);
+    hybridContainer.appendChild(toggleBtn);
+    hybridContainer.appendChild(menu);
+
+    row.appendChild(hybridContainer);
+    encResults.appendChild(row);
+  }
+
+  encRunBtn.addEventListener('click', async () => {
+    if (!encFilesList.length) return;
+    encRunBtn.disabled = true;
+    encResults.innerHTML = '';
+    encResults.classList.remove('show');
+    encStatus.classList.remove('error');
+    
+    try {
+      for (let fIdx = 0; fIdx < encFilesList.length; fIdx++) {
+        const file = encFilesList[fIdx];
+        encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Processing ${file.name}…`;
+        
+        const contentBuf = await file.arrayBuffer();
+        let buf = encodeHeader(file.name, contentBuf);
+        const keysB64 = [];
+
+        renderStack(encStackEl, encLayerCount);
+
+        for (let i = 0; i < encLayerCount; i++) {
+          encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Encrypting layer ${i + 1}/${encLayerCount} of ${file.name}…`;
+          await animateStep(encStackEl, i, 'active');
+          const key = await generateLayerKey();
+          keysB64.push(await exportKeyB64(key));
+          buf = await encryptLayer(buf, key);
+          await animateStep(encStackEl, i, 'done');
+        }
+        setStackState(encStackEl, encLayerCount, -1);
+
+        let enck = { magic: 'ENCK', version: 1, layerCount: encLayerCount, algorithm: 'AES-256-GCM', keys: keysB64 };
+
+        let enckFileContent;
+        if (encPwEnable.checked && encPwInput.value.length > 0) {
+          encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Password-protecting keys…`;
+          const wrapped = await wrapEnck(enck, encPwInput.value);
+          enckFileContent = JSON.stringify(wrapped);
+        } else {
+          enckFileContent = JSON.stringify(enck);
+        }
+
+        const encBlob = new Blob([buf], { type: 'application/octet-stream' });
+        const enckBlob = new Blob([enckFileContent], { type: 'application/json' });
+
+        createEncHybridButton(file.name, encBlob, enckBlob);
+      }
+
+      encResults.classList.add('show');
+      encStatus.textContent = `Done — Successfully encrypted all ${encFilesList.length} files.`;
+      encStatus.classList.add('ok');
+    } catch (err) {
+      console.error(err);
+      encStatus.textContent = 'Batch encryption stalled: ' + err.message;
+      encStatus.classList.add('error');
+    } finally {
+      encRunBtn.disabled = false;
+    }
+  });
+
+  // ================= DECRYPT PANEL =================
+  const decDropzoneFile = document.getElementById('dec-dropzone-file');
+  const decFileInput = document.getElementById('dec-file-input');
+  const decDzFileTitle = document.getElementById('dec-dz-file-title');
+  const decDropzoneEnck = document.getElementById('dec-dropzone-enck');
+  const decEnckInput = document.getElementById('dec-enck-input');
+  const decDzEnckTitle = document.getElementById('dec-dz-enck-title');
+  const decQueue = document.getElementById('dec-queue');
+  const decPwField = document.getElementById('dec-pw-field');
+  const decPwInput = document.getElementById('dec-pw-input');
+  const decRunBtn = document.getElementById('dec-run-btn');
+  const decStatus = document.getElementById('dec-status');
+  const decResults = document.getElementById('dec-results');
+  const decStackEl = document.getElementById('dec-stack');
+
+  let decFilesList = [];
+  let decEnckFilesList = [];
+  renderStack(decStackEl, 0);
+
+  function updateDecButtonState() {
+    decRunBtn.disabled = !(decFilesList.length > 0 && decEnckFilesList.length > 0);
+  }
+
+  decDropzoneFile.addEventListener('dragover', e => { e.preventDefault(); decDropzoneFile.classList.add('drag'); });
+  decDropzoneFile.addEventListener('dragleave', () => decDropzoneFile.classList.remove('drag'));
+  decDropzoneFile.addEventListener('drop', e => {
+    e.preventDefault(); decDropzoneFile.classList.remove('drag');
+    if (e.dataTransfer.files.length) { decFileInput.files = e.dataTransfer.files; handleDecFiles(e.dataTransfer.files); }
+  });
+  decFileInput.addEventListener('change', () => { if (decFileInput.files.length) handleDecFiles(decFileInput.files); });
+  
+  function handleDecFiles(files) {
+    decFilesList = Array.from(files);
+    decDzFileTitle.textContent = decFilesList.length === 1 ? decFilesList[0].name : `${decFilesList.length} encrypted files`;
+    decDzFileTitle.classList.add('dz-file');
+    decResults.classList.remove('show');
+    decResults.innerHTML = '';
+    decStatus.textContent = '';
+    syncDecQueueUI();
+  }
+
+  decDropzoneEnck.addEventListener('dragover', e => { e.preventDefault(); decDropzoneEnck.classList.add('drag'); });
+  decDropzoneEnck.addEventListener('dragleave', () => decDropzoneEnck.classList.remove('drag'));
+  decDropzoneEnck.addEventListener('drop', e => {
+    e.preventDefault(); decDropzoneEnck.classList.remove('drag');
+    if (e.dataTransfer.files.length) { decEnckInput.files = e.dataTransfer.files; handleEnckFiles(e.dataTransfer.files); }
+  });
+  decEnckInput.addEventListener('change', () => { if (decEnckInput.files.length) handleEnckFiles(decEnckInput.files); });
+
+  function handleEnckFiles(files) {
+    decEnckFilesList = Array.from(files);
+    decDzEnckTitle.textContent = decEnckFilesList.length === 1 ? decEnckFilesList[0].name : `${decEnckFilesList.length} key files`;
+    decDzEnckTitle.classList.add('dz-file');
+    decResults.classList.remove('show');
+    decResults.innerHTML = '';
+    decStatus.textContent = '';
+    syncDecQueueUI();
+  }
+
+  // Decoupled filename matching algorithm to auto-pair encrypted payloads with their respective keys
+  function matchPairs() {
+    const pairs = [];
+    decFilesList.forEach(layrFile => {
+      const layrBaseName = layrFile.name.toLowerCase().replace(/\.layr$/, '');
+      let matchedKey = decEnckFilesList.find(enckFile => {
+        const enckBaseName = enckFile.name.toLowerCase().replace(/\.enck$/, '').replace(/\.enckp$/, '');
+        return enckBaseName === layrBaseName || enckBaseName === layrFile.name.toLowerCase();
+      });
+      
+      // Fallback fallback: If exactly 1 payload and 1 key exist, pair them up regardless of naming drift
+      if (!matchedKey && decFilesList.length === 1 && decEnckFilesList.length === 1) {
+        matchedKey = decEnckFilesList[0];
+      }
+      pairs.push({ layr: layrFile, enck: matchedKey });
+    });
+    return pairs;
+  }
+
+  function syncDecQueueUI() {
+    if (decFilesList.length === 0 && decEnckFilesList.length === 0) {
+      decQueue.style.display = 'none';
+      decPwField.style.display = 'none';
+      updateDecButtonState();
+      return;
+    }
+
+    const pairs = matchPairs();
+    decQueue.innerHTML = '';
+    
+    pairs.forEach(p => {
+      const item = document.createElement('div');
+      item.className = 'queue-item';
+      const keyLabel = p.enck ? p.enck.name : '<span style="color:var(--danger)">Missing key pair</span>';
+      item.innerHTML = `<span class="q-name">${p.layr.name} ➔ ${keyLabel}</span>`;
+      decQueue.appendChild(item);
+    });
+    
+    decQueue.style.display = 'block';
+    
+    // Always expose or keep password box functional if keys are available
+    if (decEnckFilesList.length > 0) {
+      decPwField.style.display = 'block';
+    }
+    updateDecButtonState();
+  }
+
+  function appendDecResultRow(filename, blob, decCat) {
+    const row = document.createElement('div');
+    row.className = 'result-row';
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'fname';
+    nameSpan.textContent = filename;
+    row.appendChild(nameSpan);
+
+    const actions = document.createElement('div');
+    actions.className = 'result-actions';
+
+    if (decCat) {
+      const viewBtn = document.createElement('button');
+      viewBtn.type = 'button';
+      viewBtn.className = 'btn-mini';
+      viewBtn.textContent = 'View';
+      viewBtn.onclick = () => openPreview(filename, blob);
+      actions.appendChild(viewBtn);
+    }
+
+    const saveLink = document.createElement('a');
+    saveLink.textContent = 'Save';
+    saveLink.href = URL.createObjectURL(blob);
+    saveLink.download = filename;
+    actions.appendChild(saveLink);
+
+    row.appendChild(actions);
+    decResults.appendChild(row);
+  }
+
+  function appendDecErrorRow(filename, message) {
+    const row = document.createElement('div');
+    row.className = 'result-row';
+    row.style.borderColor = 'var(--danger)';
+
+    const errSpan = document.createElement('span');
+    errSpan.className = 'fname';
+    errSpan.style.color = 'var(--danger)';
+    errSpan.textContent = `${filename} ➔ Failed: ${message}`;
+    row.appendChild(errSpan);
+
+    decResults.appendChild(row);
+  }
+
+  decRunBtn.addEventListener('click', async () => {
+    if (!decFilesList.length || !decEnckFilesList.length) return;
+    decRunBtn.disabled = true;
+    decResults.innerHTML = '';
+    decResults.classList.remove('show');
+    decStatus.classList.remove('error');
+    
+    const pairs = matchPairs();
+    let solvedCount = 0;
+
+    try {
+      for (let pIdx = 0; pIdx < pairs.length; pIdx++) {
+        const pair = pairs[pIdx];
+        if (!pair.enck) {
+          appendDecErrorRow(pair.layr.name, 'No matching key file loaded.');
+          continue;
+        }
+
+        decStatus.textContent = `[${pIdx + 1}/${pairs.length}] Checking cryptographic keys for ${pair.layr.name}…`;
+        
+        let enckRaw;
+        try {
+          const keyText = await pair.enck.text();
+          enckRaw = JSON.parse(keyText);
+        } catch (e) {
+          appendDecErrorRow(pair.layr.name, 'Key file data is malformed.');
+          continue;
+        }
+
+        let enck = enckRaw;
+        if (enck.magic === 'ENCKP') {
+          if (!decPwInput.value) {
+            appendDecErrorRow(pair.layr.name, 'Requires a security password.');
+            continue;
+          }
+          try {
+            enck = await unwrapEnck(enck, decPwInput.value);
+          } catch (e) {
+            appendDecErrorRow(pair.layr.name, 'Incorrect password decryption payload.');
+            continue;
+          }
+        }
+
+        if (enck.magic !== 'ENCK' || !Array.isArray(enck.keys)) {
+          appendDecErrorRow(pair.layr.name, 'Key stack structural mismatch.');
+          continue;
+        }
+
+        renderStack(decStackEl, enck.layerCount);
+        let dbuf = await pair.layr.arrayBuffer();
+        let decryptFault = false;
+
+        for (let i = enck.layerCount - 1; i >= 0; i--) {
+          const stepNum = enck.layerCount - i;
+          decStatus.textContent = `[${pIdx + 1}/${pairs.length}] Decrypting layer ${stepNum}/${enck.layerCount} of ${pair.layr.name}…`;
+          await animateStep(decStackEl, i, 'active');
+          
+          try {
+            const key = await importKeyB64(enck.keys[i]);
+            dbuf = await decryptLayer(dbuf, key);
+            await animateStep(decStackEl, i, 'done');
+          } catch (err) {
+            decryptFault = true;
+            break;
+          }
+        }
+
+        if (decryptFault) {
+          appendDecErrorRow(pair.layr.name, 'Layer authentication failure (bad key or altered bytes).');
+          continue;
+        }
+
+        setStackState(decStackEl, enck.layerCount, -1);
+
+        try {
+          const { filename, content } = decodeHeader(dbuf);
+          const decCat = categorize(filename);
+          const blob = new Blob([content], decCat && decCat.mime ? { type: decCat.mime } : undefined);
+          
+          appendDecResultRow(filename, blob, decCat);
+          solvedCount++;
+        } catch (err) {
+          appendDecErrorRow(pair.layr.name, 'Internal payload header unreadable.');
+        }
+      }
+
+      decResults.classList.add('show');
+      decStatus.textContent = `Done — Successfully processed batch. Recovered ${solvedCount}/${pairs.length} files.`;
+      decStatus.classList.add(solvedCount > 0 ? 'ok' : 'error');
+    } catch (err) {
+      console.error(err);
+      decStatus.textContent = 'Batch decryption sequence aborted: ' + err.message;
+      decStatus.classList.add('error');
+    } finally {
+      decRunBtn.disabled = false;
+    }
+  });
+  } catch (err) {
+    console.error('LayerCrypt setup failed:', err);
+  }
+})();
+</script>
+</body>
+</html>
