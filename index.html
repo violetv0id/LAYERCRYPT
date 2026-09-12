@@ -480,7 +480,8 @@
         <button type="button" class="pw-eye" id="enc-pw-eye">Show</button>
       </div>
       <div class="pw-tools">
-        <button type="button" class="gen-pw-btn" id="enc-pw-gen">Generate a strong one</button>
+        <button type="button" class="gen-pw-btn" id="enc-pw-gen">Generate random characters</button>
+        <button type="button" class="gen-pw-btn" id="enc-pw-gen-words">Generate memorable phrase</button>
       </div>
       <div class="strength" id="enc-strength">
         <div class="strength-bar"><div class="strength-fill" id="enc-strength-fill"></div></div>
@@ -490,6 +491,7 @@
         </div>
       </div>
       <div class="banner error" id="enc-common-pw-banner">This is one of the most-used passwords in the world — it would be guessed instantly regardless of length.</div>
+      <p class="hint" style="font-size:12px;color:var(--text-dim);margin:8px 0 0;">Words you pick yourself for personal reasons (a name, a pet, an inside joke) are much weaker than they look — anyone who knows you, or a dictionary attack, cuts the guessing space down fast. The generator above picks words at random instead, which is what actually makes a word-based passphrase strong <em>and</em> easy to say out loud to someone.</p>
 
       <details class="advanced">
         <summary>Advanced: key-derivation strength</summary>
@@ -575,6 +577,7 @@
   </div>
 
   <footer>
+    <strong>On sharing a passphrase in person:</strong> a passphrase you say out loud is only as strong as the words in it. Words chosen for personal meaning (names, pets, inside jokes) are guessable — by people who know you, or by a dictionary attack — no matter how long the resulting string looks. The "Generate memorable phrase" button picks several words uniformly at random from a fixed list, which is what actually makes a spoken passphrase both memorable and hard to guess.<br><br>
     <strong>How it works:</strong> your passphrase is stretched into a 256-bit key with Argon2id (a memory-hard function, not a fast hash) using parameters stored alongside the ciphertext. Each file gets its own random salt per batch and a fresh random nonce, then one pass of AES-256-GCM — which fails loudly, not silently, if the passphrase, salt, or a single byte is wrong. Nothing here leaves your browser: files are processed locally. The only network request this page makes is fetching the Argon2 library code itself, once, from a CDN — never your files or passphrase.
   </footer>
 
@@ -777,18 +780,31 @@
     const lower = pw.toLowerCase();
     if (COMMON_PASSWORDS.has(lower)) return { bits: 0, label: 'Extremely weak — a top-used password', level: 0, timeStr: 'instant', isCommon: true };
 
-    let charset = 0;
-    if (/[a-z]/.test(pw)) charset += 26;
-    if (/[A-Z]/.test(pw)) charset += 26;
-    if (/[0-9]/.test(pw)) charset += 10;
-    if (/[^A-Za-z0-9]/.test(pw)) charset += 32;
-    if (charset === 0) charset = 1;
-    let bits = pw.length * Math.log2(charset);
-
-    // Penalize heavy repetition / simple sequences a little, since raw
-    // charset math overestimates strength for things like "aaaaaaaaaaaa".
-    const uniqueChars = new Set(pw).size;
-    if (uniqueChars < pw.length / 3) bits *= 0.5;
+    // A space-separated run of plain words (a passphrase) needs a different
+    // model than a single string of characters: real words aren't uniformly
+    // random over the alphabet, so counting characters wildly overstates it.
+    // Instead, treat it as "N words, each worth about as much as one pick
+    // from a few-thousand-word vocabulary" — generous for words you made up
+    // yourself, since personally meaningful ones are usually worse than that.
+    const tokens = pw.trim().split(/\s+/).filter(Boolean);
+    const looksLikePhrase = tokens.length >= 2 && tokens.every(t => /^[A-Za-z]+$/.test(t));
+    let bits;
+    if (looksLikePhrase) {
+      const BITS_PER_GUESSED_WORD = 11; // ~2,000-word effective guess space per slot
+      bits = tokens.length * BITS_PER_GUESSED_WORD;
+    } else {
+      let charset = 0;
+      if (/[a-z]/.test(pw)) charset += 26;
+      if (/[A-Z]/.test(pw)) charset += 26;
+      if (/[0-9]/.test(pw)) charset += 10;
+      if (/[^A-Za-z0-9]/.test(pw)) charset += 32;
+      if (charset === 0) charset = 1;
+      bits = pw.length * Math.log2(charset);
+      // Penalize heavy repetition / simple sequences, since raw charset math
+      // overestimates strength for things like "aaaaaaaaaaaa".
+      const uniqueChars = new Set(pw).size;
+      if (uniqueChars < pw.length / 3) bits *= 0.5;
+    }
 
     // Assume a well-resourced attacker running Argon2id at our own cost
     // parameters can only manage a modest guess rate per second (memory-hard
@@ -835,6 +851,12 @@
     });
   }
 
+  // A fixed, mid-sized wordlist for randomly-generated passphrases (Diceware-
+  // style). Entropy comes from picking N words uniformly at random from this
+  // list — NOT from the words having any personal meaning. Kept to plain,
+  // unambiguous, easy-to-say-aloud English words.
+  const WORD_LIST = ['abandon','ability','absorb','academy','accident','acorn','acrobat','action','actor','adapt','admiral','adopt','adult','adventure','advice','afford','afternoon','again','agency','agent','agree','airline','airport','alarm','album','alert','alien','alley','almond','almost','alone','alpine','already','always','amateur','amazing','amber','ambush','among','amount','amuse','anchor','ancient','anger','angle','animal','ankle','anniversary','announce','annual','answer','antenna','antique','anxiety','anyway','apart','apology','appeal','appear','apple','approve','april','arcade','arch','arctic','area','arena','argue','arise','armor','army','around','arrange','arrest','arrive','arrow','art','article','artist','ascend','ashore','aside','asset','assist','assume','athlete','atlas','atom','attach','attack','attend','attic','attract','auction','audio','august','aunt','author','auto','autumn','average','avocado','avoid','awake','award','aware','away','awesome','baby','bacon','badge','baggage','balance','balcony','ball','bamboo','banana','banner','barely','bargain','barrel','basic','basket','battle','beach','beacon','beard','beauty','because','become','before','began','begin','behave','behind','being','belief','believe','belong','below','bench','bend','benefit','beside','better','between','beyond','bicycle','bind','biology','birth','bitter','blade','blanket','blast','bleak','blend','bless','blind','blink','block','blood','bloom','blossom','blouse','blue','blur','board','boast','body','boil','bold','bolt','bonus','border','boring','borrow','boss','bottle','bottom','bounce','boundary','brain','branch','brand','brave','bread','breeze','brick','bridge','brief','bright','bring','broad','broccoli','broken','bronze','brother','brown','brush','bubble','buddy','budget','buffalo','build','bulb','bulk','bundle','bunker','burden','burst','busy','butter','button','buyer','cabbage','cabin','cable','cactus','cage','cake','calm','camera','camp','canal','cancel','candle','candy','cannon','canoe','canvas','canyon','capable','capital','captain','carbon','card','cargo','carpet','carry','cartoon','carve','castle','casual','catalog','catch','category','cattle','caught','cause','caution','cave','ceiling','celery','cement','census','century','cereal','certain','chalk','champion','change','chapter','charge','chase','cheap','check','cheese','chef','cherry','chest','chicken','chief','child','chimney','choice','choose','chronic','chuckle','churn','cigar','cinnamon','circle','citizen','city','civil','claim','clarify','claw','clay','clean','clerk','clever','cliff','climb','clinic','clock','close','cloth','cloud','clover','clown','clump','cluster','clutch','coach','coast','coconut','code','coffee','coil','collect','color','column','combine','comfort','comic','common','company','concert','conduct','confirm','connect','consider','control','convince','cook','cool','copper','coral','core','corn','correct','cost','cotton','couch','country','couple','courage','course','cousin','cover','coyote','crack','craft','cram','crane','crash','crater','crawl','crazy','cream','credit','creek','crew','cricket','crime','crisp','critic','crop','cross','crouch','crowd','crucial','cruise','crumble','crunch','crush','cry','crystal','cube','culture','cupboard','curious','current','curtain','curve','cushion','custom','cycle','damage','dance','danger','daring','dash','daughter','dawn','decade','decide','decline','decorate','deer','defend','define','degree','delay','delight','deliver','demand','denial','dentist','deny','depart','depend','deposit','depth','deputy','derive','desert','design','desk','detail','detect','develop','device','devote','diagram','dial','diamond','diary','dice','diesel','diet','differ','digital','dignity','dinner','dinosaur','direct','dirt','disagree','discover','disease','dish','dismiss','disorder','display','distance','divert','divide','dizzy','doctor','document','dolphin','domain','donate','donkey','donor','door','dose','double','dove','draft','dragon','drama','drastic','draw','dream','dress','drift','drill','drink','drip','drive','drop','drum','dry','duck','dumb','dune','during','dust','duty','eager','eagle','early','earth','easily','east','easy','echo','ecology','economy','edge','edit','educate','effort','eight','either','elbow','elder','electric','elegant','element','elephant','elevator','elite','else','embark','embody','emerge','emotion','employ','empty','enable','enact','endless','endorse','enemy','energy','enforce','engage','engine','enhance','enjoy','enlist','enough','enrich','enroll','ensure','enter','entire','entry','envelope','episode','equal','equip','erase','erode','erosion','error','erupt','escape','essay','essence','estate','eternal','ethics','evidence','evoke','exact','example','excess','exchange','excite','exclude','excuse','execute','exercise','exhibit','exile','exist','exotic','expand','expect','expire','explain','expose','express','extend','extra','fabric','face','faculty','fade','faint','faith','fame','family','famous','fancy','fantasy','farm','fashion','fatal','father','fatigue','fault','favorite','feature','february','federal','fee','feed','feel','female','fence','festival','fetch','fever','fiber','fiction','field','figure','filter','finger','finish','fiscal','fitness','flag','flame','flash','flat','flavor','flee','flight','flip','float','flock','floor','flower','fluid','flush','focus','fog','foil','follow','food','foot','force','forest','forget','fork','fortune','forum','forward','fossil','foster','found','fox','fragile','frame','frequent','fresh','friend','fringe','frog','front','frost','frown','frozen','fruit','fuel','fun','funny','furnace','fury','future','gadget','gain','galaxy','gallery','garden','garlic','garment','gasp','gate','gather','gauge','gaze','general','genius','gentle','genuine','gesture','ghost','giant','gift','giggle','ginger','giraffe','glad','glance','glare','glass','glide','glimpse','globe','gloom','glory','glove','glow','glue','goat','goddess','gold','good','goose','gorilla','gospel','gossip','govern','grab','grace','grain','grant','grape','grass','gravity','great','green','grid','grief','grit','grocery','group','grow','grunt','guard','guess','guide','guilt','guitar','gully','gun','gym','habit','hair','half','hammer','hamster','hand','happy','harbor','hard','harsh','harvest','hazard','head','health','heart','heavy','hedgehog','height','hello','helmet','help','hen','hero','hidden','high','hill','hint','hire','history','hobby','hockey','hold','hollow','honey','hood','hope','horn','horse','hospital','host','hotel','hour','hover','hub','huge','human','humble','humor','hundred','hunt','hurdle','hurry','hurt','husband','hybrid','icon','idea','identify','idle','ignore','image','impact','import','impose','improve','impulse','include','income','indoor','infant','inflict','inform','inherit','inject','inmate','inner','innocent','input','inquiry','insect','inside','inspire','install','intact','interest','into','invest','invite','involve','iron','island','isolate','issue','item','ivory','jacket','jaguar','jar','jazz','jealous','jeans','jelly','jewel','job','join','joke','journal','journey','joy','judge','juice','jump','jungle','junior','junk','just','kangaroo','keen','keep','ketchup','key','kick','kidney','kind','kingdom','kiss','kite','kitten','kiwi','knee','knife','knock','know','label','labor','ladder','lady','lake','lamp','language','laptop','large','later','laugh','laundry','lava','lawn','lawsuit','layer','lazy','leader','leaf','learn','leave','lecture','left','legal','legend','leisure','lemon','length','lens','leopard','lesson','letter','level','liberty','library','license','life','lift','light','limb','limit','linen','link','lion','liquid','list','little','lizard','load','loan','lobster','local','lock','logic','lonely','long','loop','lottery','loud','love','loyal','lucky','lumber','lunar','lunch','luxury','lyrics','machine','magic','magnet','maid','mail','major','mammal','manage','mandate','mango','mansion','manual','maple','marble','march','margin','marine','market','marriage','marvel','mask','massive','master','match','material','matrix','matter','maximum','maze','meadow','mean','measure','meat','mechanic','medal','media','melody','melt','member','memory','mention','menu','mercy','merge','merit','merry','mesh','message','metal','method','middle','midnight','mimic','mind','minimum','minor','minute','miracle','mirror','misery','mistake','mixed','mixture','mobile','model','modify','moment','monitor','monkey','month','moon','moral','morning','mosquito','mother','motion','mountain','mouse','mouth','move','movie','much','muffin','mule','multiply','muscle','museum','mushroom','music','myself','mystery','myth','naive','name','napkin','narrow','nasty','nation','nature','near','neck','need','neglect','neither','nephew','nerve','nest','network','neutral','never','news','next','nice','night','noble','noise','nominee','noodle','normal','north','nose','notable','note','nothing','notice','novel','nurse','nut','oak','object','oblige','obscure','observe','obtain','obvious','occur','ocean','october','odor','offer','office','often','oil','okay','olive','olympic','omit','once','onion','online','only','onset','open','opera','opinion','oppose','option','orange','orbit','orchard','order','ordinary','organ','orient','origin','orphan','ostrich','other','outdoor','outer','output','outside','oval','oven','over','owner','oxygen','oyster','ozone','pact','paddle','page','pair','palace','palm','panda','panel','panic','panther','paper','parade','parent','park','parrot','party','pass','patch','path','patient','patrol','pattern','pause','pave','payment','peace','peanut','pear','peasant','pelican','pen','penalty','pencil','people','pepper','perfect','permit','person','pet','phone','photo','phrase','physical','piano','picnic','picture','piece','pig','pigeon','pilot','pink','pioneer','pipe','pistol','pitch','pizza','place','planet','plastic','plate','play','please','pledge','pluck','plug','plunge','poem','poet','point','polar','pole','police','pond','pony','pool','popular','portion','position','possible','post','potato','pottery','poverty','powder','power','practice','praise','predict','prefer','prepare','present','pretty','prevent','price','pride','primary','print','prison','private','prize','problem','process','produce','profit','program','project','promote','proof','property','prosper','protect','proud','provide','public','pudding','pull','pulp','pulse','pumpkin','punch','pupil','puppy','purchase','purity','purple','purpose','purse','push','puzzle','pyramid','quality','quantum','quarter','question','quick','quit','quiz','quote','rabbit','raccoon','race','rack','radar','radio','rail','rain','raise','rally','ramp','ranch','random','range','rapid','rare','rate','rather','raven','raw','razor','ready','real','reason','rebel','rebuild','recall','receive','recipe','record','recycle','reduce','reflect','reform','refuse','region','regret','regular','reject','relax','release','relief','rely','remain','remember','remind','remove','render','renew','rent','reopen','repair','repeat','replace','report','require','rescue','resemble','resist','resource','respect','result','retire','retreat','return','reunion','reveal','review','reward','rhythm','ribbon','rice','rich','ride','ridge','rifle','right','rigid','ring','riot','ripple','risk','ritual','rival','river','road','roast','robot','robust','rocket','romance','roof','rookie','room','rose','rotate','rough','round','route','royal','rubber','rude','rugby','rule','runway','rural','sadness','saddle','safe','saga','sail','salad','salmon','salon','salute','same','sample','sand','satisfy','satoshi','sauce','sausage','save','scale','scan','scare','scatter','scene','scheme','school','science','scissors','scorpion','scout','scrap','screen','script','scrub','sea','search','season','seat','second','secret','section','security','seed','seek','segment','select','seminar','senior','sense','sentence','series','service','session','settle','setup','seven','shadow','shaft','shallow','shed','shell','sheriff','shield','shift','shine','ship','shiver','shock','shoe','shoot','shop','shore','shoulder','shove','shrimp','shrug','shuffle','shy','sibling','sick','side','siege','sight','sign','silent','silk','silly','silver','similar','simple','since','sing','siren','sister','situate','skate','sketch','ski','skill','skin','skirt','skull','slab','slam','sleep','slender','slice','slide','slight','slim','slogan','slot','slow','slush','small','smart','smile','smoke','smooth','snack','snake','snap','sniff','snow','soap','soccer','social','sock','soda','soft','solar','soldier','solid','solve','someone','song','soon','sorry','sort','soul','sound','soup','source','south','space','spare','spatial','spawn','speak','special','speed','spell','spend','sphere','spider','spike','spin','spirit','split','spoil','sponsor','spoon','sport','spray','spread','spring','spy','square','squeeze','squirrel','stable','stadium','staff','stage','stairs','stamp','stand','start','state','stay','steak','steel','stem','step','stereo','stick','still','sting','stock','stomach','stone','stool','story','stove','strategy','street','strike','strong','struggle','student','stuff','stumble','style','subject','submit','subway','success','such','sudden','suffer','sugar','suggest','suit','summer','sunny','sunset','super','supply','supreme','sure','surface','surge','surprise','surround','survey','suspect','sustain','swallow','swamp','swap','swarm','swear','sweet','swift','swim','swing','switch','sword','symbol','symptom','syrup','system','table','tackle','tail','talent','talk','tank','tape','target','task','taste','tattoo','taxi','teach','team','tell','temple','tenant','tennis','tent','term','test','text','thank','theme','theory','there','thing','this','thought','three','thrive','throw','thumb','thunder','ticket','tide','tiger','tilt','timber','time','tiny','tip','tissue','title','toast','tobacco','today','toddler','toe','together','toilet','token','tomato','tomorrow','tone','tongue','tonight','tool','tooth','topic','topple','torch','tornado','tortoise','toss','total','tourist','toward','tower','town','toy','track','trade','traffic','tragic','train','transfer','trap','trash','travel','tray','treat','tree','trend','trial','tribe','trick','trigger','trim','trip','trophy','trouble','truck','true','truly','trumpet','trust','truth','try','tube','tuition','tumble','tuna','tunnel','turkey','turn','turtle','twelve','twenty','twice','twin','twist','tycoon','ugly','umbrella','uncle','uncover','under','undo','unfair','unfold','unhappy','uniform','unique','unit','universe','unknown','unlock','until','unusual','unveil','update','upgrade','uphold','upon','upper','upset','urban','urge','usage','usual','utility','vacant','vacuum','vague','valid','valley','valve','vanish','vapor','various','vast','vault','vehicle','velvet','vendor','venture','venue','verb','verify','version','very','vessel','veteran','viable','vibrant','vicious','victory','video','view','village','vintage','violin','virtual','virus','visa','visit','visual','vital','vivid','vocal','voice','volcano','volume','vote','voyage','wage','wagon','wait','walk','wall','walnut','want','warfare','warm','warrior','wash','wasp','waste','water','wave','wealth','weapon','wear','weasel','weather','web','wedding','weekend','weird','welcome','west','wet','whale','wheat','wheel','when','where','whip','whisper','wide','width','wife','wild','will','win','window','wine','wing','wink','winner','winter','wire','wisdom','wise','wish','witness','wolf','woman','wonder','wood','wool','word','world','worry','worth','wrap','wreck','wrestle','wrist','write','wrong','yard','year','yellow','young','youth','zebra','zero','zone'];
+
   function generateStrongPassword(length = 20) {
     // Deliberately avoids ambiguous look-alike characters (0/O, 1/l/I) so a
     // password that has to be retyped or read off a screen is less error-prone.
@@ -843,6 +865,23 @@
     let out = '';
     for (let i = 0; i < length; i++) out += charset[bytes[i] % charset.length];
     return out;
+  }
+
+  // Unbiased index in [0, max) using rejection sampling, so every word in
+  // WORD_LIST has an exactly equal chance of being picked — a generator that
+  // favors some words over others quietly gives back less entropy than it
+  // claims.
+  function randomIndex(max) {
+    const range = Math.floor(0xFFFFFFFF / max) * max;
+    let x;
+    do { x = window.crypto.getRandomValues(new Uint32Array(1))[0]; } while (x >= range);
+    return x % max;
+  }
+  function generateMemorablePhrase(wordCount = 7) {
+    const words = [];
+    for (let i = 0; i < wordCount; i++) words.push(WORD_LIST[randomIndex(WORD_LIST.length)]);
+    const bits = wordCount * Math.log2(WORD_LIST.length);
+    return { phrase: words.join(' '), bits };
   }
 
   function wirePasswordField(input, eyeBtn) {
@@ -1012,6 +1051,7 @@
   const encPwInput = document.getElementById('enc-pw-input');
   const encPwEye = document.getElementById('enc-pw-eye');
   const encPwGen = document.getElementById('enc-pw-gen');
+  const encPwGenWords = document.getElementById('enc-pw-gen-words');
   const encStrengthFill = document.getElementById('enc-strength-fill');
   const encStrengthLabel = document.getElementById('enc-strength-label');
   const encStrengthTime = document.getElementById('enc-strength-time');
@@ -1049,6 +1089,16 @@
     encPwEye.textContent = 'Hide';
     encPwInput.dispatchEvent(new Event('input'));
     encStatus.textContent = 'Generated — copy it into a password manager now. There is no way to recover your files without it.';
+    encStatus.classList.remove('error', 'ok');
+  });
+
+  encPwGenWords.addEventListener('click', () => {
+    const { phrase, bits } = generateMemorablePhrase(7);
+    encPwInput.value = phrase;
+    encPwInput.type = 'text';
+    encPwEye.textContent = 'Hide';
+    encPwInput.dispatchEvent(new Event('input'));
+    encStatus.textContent = `Generated (~${Math.round(bits)} bits, truly random — safe to say aloud or share in person). Write it down or save it; it won't be shown again.`;
     encStatus.classList.remove('error', 'ok');
   });
 
