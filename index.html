@@ -3,9 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>LAYERCRYPT — nested file encryption</title>
+<title>LAYERCRYPT — password-based file encryption</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/argon2-browser/1.18.0/argon2-bundled.min.js"></script>
 <style>
   :root{
     --bg: #0a0c0b;
@@ -20,6 +21,7 @@
     --blue: #4fb4ff;
     --blue-dim: #3a7ea3;
     --danger: #ff6b5e;
+    --amber: #e8b34f;
     --mono: 'IBM Plex Mono', monospace;
     --sans: 'Inter', sans-serif;
   }
@@ -31,9 +33,8 @@
     color:var(--text);
     font-family:var(--sans);
     min-height:100vh;
+    min-height:100dvh;
     padding:32px 20px 80px;
-    min-height: 100vh;
-    min-height: 100dvh;
   }
 
   .wrap{max-width:760px;margin:0 auto;}
@@ -141,46 +142,6 @@
   .row{display:flex;gap:14px;flex-wrap:wrap;}
   .row .card{flex:1;min-width:220px;}
 
-  .stepper{
-    display:flex;align-items:center;gap:12px;
-  }
-  .stepper button{
-    width:36px;height:36px;
-    background:var(--surface-2);
-    border:1px solid var(--border);
-    color:var(--text);
-    font-family:var(--mono);
-    font-size:16px;
-    border-radius:8px;
-    cursor:pointer;
-  }
-  .stepper button:hover{border-color:var(--lime-dim);color:var(--lime);}
-  .stepper button:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
-  .stepper .count{
-    font-family:var(--mono);
-    font-size:22px;
-    font-weight:600;
-    min-width:42px;
-    text-align:center;
-  }
-  .count-input{
-    font-family:var(--mono);
-    font-size:22px;
-    font-weight:600;
-    width:64px;
-    text-align:center;
-    background:var(--surface-2);
-    border:1px solid var(--border);
-    color:var(--text);
-    border-radius:8px;
-    padding:6px 0;
-    -moz-appearance:textfield;
-  }
-  .count-input::-webkit-outer-spin-button,
-  .count-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
-  .count-input:focus-visible{outline:2px solid var(--blue);outline-offset:1px;}
-  .hint{font-size:12px;color:var(--text-dim);margin-top:10px;}
-
   .pw-toggle{
     display:flex;align-items:center;gap:10px;
     font-size:13.5px;color:var(--text-muted);
@@ -189,6 +150,8 @@
   .pw-toggle input{accent-color:var(--lime);width:16px;height:16px;}
   .pw-field{display:none;}
   .pw-field.show{display:block;}
+
+  .pw-input-wrap{position:relative;}
   input[type="password"], input[type="text"].pw-input{
     width:100%;
     background:var(--surface-2);
@@ -196,14 +159,106 @@
     color:var(--text);
     font-family:var(--mono);
     font-size:14px;
-    padding:11px 12px;
+    padding:11px 40px 11px 12px;
     border-radius:8px;
   }
   input[type="password"]:focus, input.pw-input:focus{
     outline:2px solid var(--blue);outline-offset:1px;border-color:transparent;
   }
+  .pw-eye{
+    position:absolute;right:6px;top:50%;transform:translateY(-50%);
+    background:transparent;border:none;color:var(--text-dim);
+    font-family:var(--mono);font-size:11px;letter-spacing:0.04em;
+    text-transform:uppercase;cursor:pointer;padding:6px 8px;
+  }
+  .pw-eye:hover{color:var(--text-muted);}
 
-  .cube-grid{
+  .pw-tools{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap;}
+  .gen-pw-btn{
+    background:transparent;
+    border:1px solid var(--border);
+    color:var(--blue);
+    font-family:var(--mono);font-size:11.5px;letter-spacing:0.04em;
+    text-transform:uppercase;padding:8px 12px;border-radius:7px;cursor:pointer;
+  }
+  .gen-pw-btn:hover{border-color:var(--blue-dim);}
+
+  .strength{margin-top:12px;}
+  .strength-bar{
+    height:5px;border-radius:3px;background:var(--surface-2);
+    overflow:hidden;border:1px solid var(--border);
+  }
+  .strength-fill{height:100%;width:0%;transition:width .15s ease, background .15s ease;}
+  .strength-meta{
+    display:flex;justify-content:space-between;
+    font-family:var(--mono);font-size:11px;color:var(--text-dim);
+    margin-top:6px;
+  }
+  .strength-label{font-weight:600;}
+
+  .banner{
+    font-family:var(--mono);font-size:12px;line-height:1.55;
+    border:1px solid var(--border);border-radius:9px;
+    padding:11px 13px;margin-bottom:14px;
+    display:none;
+  }
+  .banner.show{display:block;}
+  .banner.warn{border-color:var(--amber);color:var(--amber);}
+  .banner.error{border-color:var(--danger);color:var(--danger);}
+
+  details.advanced{
+    border:1px solid var(--border);border-radius:9px;
+    padding:2px 14px;margin-top:14px;
+  }
+  details.advanced summary{
+    cursor:pointer;list-style:none;
+    font-family:var(--mono);font-size:11.5px;letter-spacing:0.06em;
+    text-transform:uppercase;color:var(--text-muted);padding:11px 0;
+  }
+  details.advanced summary::-webkit-details-marker{display:none;}
+  details.advanced summary:before{content:'▸ ';color:var(--text-dim);}
+  details.advanced[open] summary:before{content:'▾ ';}
+  .kdf-options{display:flex;gap:8px;padding-bottom:14px;flex-wrap:wrap;}
+  .kdf-opt{
+    flex:1;min-width:120px;
+    background:var(--surface-2);border:1px solid var(--border);
+    border-radius:8px;padding:10px;cursor:pointer;text-align:left;
+  }
+  .kdf-opt.selected{border-color:var(--lime-dim);background:rgba(200,255,77,0.05);}
+  .kdf-opt .name{font-family:var(--mono);font-size:12px;color:var(--text);display:block;margin-bottom:3px;}
+  .kdf-opt .desc{font-size:11px;color:var(--text-dim);display:block;}
+
+  .queue-list {
+    margin-top: 14px;
+    max-height: 120px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    padding: 4px;
+  }
+  .queue-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 8px;
+  }
+  .queue-item:not(:last-child) { border-bottom: 1px solid rgba(38,44,37,0.4); }
+  .queue-item .q-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-muted);
+    word-break: break-all;
+    padding-right: 10px;
+  }
+  .queue-item .q-size {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+
+  .file-grid{
     display:grid;
     width:100%;
     max-width:280px;
@@ -222,12 +277,6 @@
     align-items:center;
     justify-content:center;
   }
-  .plate.ghost{
-    opacity:1;
-    transform:none;
-    background:transparent;
-    border:1.5px dashed var(--border);
-  }
   .plate .n{
     font-family:var(--mono);font-size:9px;color:var(--text-dim);
     letter-spacing:0.02em;
@@ -244,6 +293,12 @@
     background:rgba(79,180,255,0.10);
   }
   .plate.active .n{color:var(--blue);}
+  .plate.failed{
+    opacity:1;transform:scale(1);
+    border-color:var(--danger);
+    background:rgba(255,107,94,0.10);
+  }
+  .plate.failed .n{color:var(--danger);}
 
   .btn{
     width:100%;
@@ -303,7 +358,7 @@
     cursor:pointer;
   }
   .result-row a:hover{background:#7ecaff;}
-  
+
   .btn-mini{
     background:var(--surface);
     border:1px solid var(--border);
@@ -316,107 +371,6 @@
   }
   .btn-mini:hover{border-color:var(--lime-dim);color:var(--lime);}
   .btn-mini:focus-visible{outline:2px solid var(--blue);outline-offset:1px;}
-
-  /* ---- hybrid dropdown split button ---- */
-  .hybrid-btn {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    background: var(--blue);
-    border-radius: 6px;
-    z-index: 10;
-  }
-  .hybrid-main {
-    color: var(--bg);
-    background: transparent;
-    border: none;
-    font-family: var(--mono);
-    font-size: 11.5px;
-    font-weight: 600;
-    padding: 7px 12px;
-    cursor: pointer;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    border-right: 1px solid rgba(10,12,11,0.18);
-    border-top-left-radius: 6px;
-    border-bottom-left-radius: 6px;
-  }
-  .hybrid-main:hover { background: rgba(255,255,255,0.15); }
-  .hybrid-toggle {
-    color: var(--bg);
-    background: transparent;
-    border: none;
-    padding: 7px 8px;
-    cursor: pointer;
-    font-size: 10px;
-    display: flex;
-    align-items: center;
-    border-top-right-radius: 6px;
-    border-bottom-right-radius: 6px;
-  }
-  .hybrid-toggle:hover { background: rgba(255,255,255,0.15); }
-  .hybrid-menu {
-    display: none;
-    position: absolute;
-    right: 0;
-    top: 100%;
-    margin-top: 4px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    min-width: 150px;
-    box-shadow: 0 6px 16px rgba(0,0,0,0.6);
-    overflow: hidden;
-    z-index: 200;
-  }
-  .hybrid-btn:hover .hybrid-menu,
-  .hybrid-menu.open { display: block; }
-  .hybrid-item {
-    display: block;
-    width: 100%;
-    padding: 9px 12px;
-    text-align: left;
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    font-family: var(--mono);
-    font-size: 11px;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition: background .1s, color .1s;
-  }
-  .hybrid-item:hover { background: var(--surface-2); color: var(--text); }
-
-  /* ---- staging queue styling ---- */
-  .queue-list {
-    margin-top: 14px;
-    max-height: 120px;
-    overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface-2);
-    padding: 4px;
-  }
-  .queue-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 6px 8px;
-  }
-  .queue-item:not(:last-child) { border-bottom: 1px solid rgba(38,44,37,0.4); }
-  .queue-item .q-name {
-    font-family: var(--mono);
-    font-size: 12px;
-    color: var(--text-muted);
-    word-break: break-all;
-    padding-right: 10px;
-  }
-  .queue-item .q-size {
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--text-dim);
-    white-space: nowrap;
-  }
 
   /* ---- preview modal ---- */
   .preview-overlay{
@@ -493,10 +447,14 @@
 <div class="wrap">
 
   <header>
-    <p class="eyebrow">// nested symmetric encryption</p>
+    <p class="eyebrow">// password-based symmetric encryption</p>
     <h1>LAYER<span>CRYPT</span></h1>
-    <p class="sub">Wrap your assets in any number of independent AES-256-GCM encryption passes. Each layer gets its own random key. The keys are bundled, in order, into a single <strong style="color:var(--text)">.enck</strong> file — lock that down separately (optionally with a password) and neither piece is useful without the other.</p>
+    <p class="sub">One passphrase, one strong pass of AES-256-GCM per file. The passphrase is stretched through Argon2id — a slow, memory-hard function built specifically to make guessing expensive — so there's no separate key file to lose, mix up, or leave lying around unprotected.</p>
   </header>
+
+  <div class="banner warn" id="kdf-fallback-banner">
+    Couldn't load the Argon2id library (offline, or the CDN is blocked). Falling back to PBKDF2-SHA256 at 600,000 iterations — still reasonable, but weaker against GPU cracking than Argon2id. Reconnect and reload the page for the stronger option.
+  </div>
 
   <div class="tabs" role="tablist">
     <button class="tab active" data-tab="encrypt" role="tab" aria-selected="true">Encrypt</button>
@@ -515,26 +473,42 @@
       <button type="button" class="btn-mini" id="enc-view-btn" style="display:none;margin-top:10px;">View original</button>
     </div>
 
-    <div class="row">
-      <div class="card">
-        <span class="label">Layers</span>
-        <div class="stepper">
-          <button type="button" id="enc-layer-minus" aria-label="Decrease layers">−</button>
-          <input type="number" class="count-input" id="enc-layer-count" value="3" min="1" max="300">
-          <button type="button" id="enc-layer-plus" aria-label="Increase layers">+</button>
-        </div>
-        <p class="hint">One randomly generated key per layer. Up to 300.</p>
+    <div class="card">
+      <span class="label">Passphrase</span>
+      <div class="pw-input-wrap">
+        <input type="password" id="enc-pw-input" placeholder="Enter a strong passphrase" autocomplete="new-password">
+        <button type="button" class="pw-eye" id="enc-pw-eye">Show</button>
       </div>
-      <div class="card">
-        <label class="pw-toggle">
-          <input type="checkbox" id="enc-pw-enable">
-          Password-protect the .enck file
-        </label>
-        <div class="pw-field" id="enc-pw-field">
-          <input type="password" id="enc-pw-input" placeholder="Password" autocomplete="new-password">
-          <p class="hint">Without this, the .enck file alone can decrypt your files.</p>
+      <div class="pw-tools">
+        <button type="button" class="gen-pw-btn" id="enc-pw-gen">Generate a strong one</button>
+      </div>
+      <div class="strength" id="enc-strength">
+        <div class="strength-bar"><div class="strength-fill" id="enc-strength-fill"></div></div>
+        <div class="strength-meta">
+          <span class="strength-label" id="enc-strength-label">Enter a passphrase</span>
+          <span id="enc-strength-time"></span>
         </div>
       </div>
+      <div class="banner error" id="enc-common-pw-banner">This is one of the most-used passwords in the world — it would be guessed instantly regardless of length.</div>
+
+      <details class="advanced">
+        <summary>Advanced: key-derivation strength</summary>
+        <div class="kdf-options" id="enc-kdf-options">
+          <button type="button" class="kdf-opt" data-kdf="standard">
+            <span class="name">Standard</span>
+            <span class="desc">~1s to unlock, 64 MB cost</span>
+          </button>
+          <button type="button" class="kdf-opt selected" data-kdf="strong">
+            <span class="name">Strong (recommended)</span>
+            <span class="desc">~2-3s to unlock, 256 MB cost</span>
+          </button>
+          <button type="button" class="kdf-opt" data-kdf="max">
+            <span class="name">Maximum</span>
+            <span class="desc">~6-10s to unlock, 512 MB cost</span>
+          </button>
+        </div>
+        <p class="hint" style="font-size:12px;color:var(--text-dim);padding-bottom:14px;margin:0;">Higher cost means every guess an attacker makes against your passphrase also gets slower and more memory-hungry for them. It's stored with the file, so decrypting always uses whatever level you picked here.</p>
+      </details>
     </div>
 
     <div class="card">
@@ -543,27 +517,18 @@
         Disguise output as an image
       </label>
       <div class="pw-field" id="enc-stego-field">
-        <label class="dropzone" id="enc-stego-dropzone" style="margin-bottom:10px;">
+        <label class="dropzone" id="enc-stego-dropzone">
           <input type="file" id="enc-stego-input" accept="image/*">
           <p class="dz-title" id="enc-stego-dz-title">Drop a cover image, or click to browse</p>
-          <p class="dz-sub">Reused for every file in this batch — this is what previews show</p>
+          <p class="dz-sub">Reused for every file in this batch</p>
         </label>
-        <p class="hint">Output keeps the cover image's extension and opens normally everywhere (Discord, Photos, Files). Your real data rides along after it, invisible to anything except this app's Decrypt tab.</p>
-
-        <label class="pw-toggle" style="margin-top:14px;">
-          <input type="checkbox" id="enc-stego-pw-enable">
-          Unlock with just a password (no key file)
-        </label>
-        <div class="pw-field" id="enc-stego-pw-field">
-          <input type="password" id="enc-stego-pw-input" placeholder="Password" autocomplete="new-password">
-          <p class="hint">Skips the .enck key file — this single password is the only thing needed to decrypt. The Layers setting above doesn't apply in this mode (one encryption pass, derived straight from the password).</p>
-        </div>
+        <p class="hint" style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Output keeps the cover image's extension and opens normally everywhere (Discord, Photos, Files). Your real data rides along after it, invisible to anything except this app's Decrypt tab — same passphrase unlocks it, no extra file needed.</p>
       </div>
     </div>
 
     <div class="card">
-      <span class="label">Layer stack</span>
-      <div class="cube-grid" id="enc-stack"></div>
+      <span class="label">Batch progress</span>
+      <div class="file-grid" id="enc-stack"></div>
       <button class="btn" id="enc-run-btn" disabled>Encrypt batch</button>
       <p class="status" id="enc-status"></p>
       <div class="results" id="enc-results"></div>
@@ -571,35 +536,28 @@
   </section>
 
   <section class="panel" id="panel-decrypt">
-    <div class="row">
-      <div class="card">
-        <span class="label">Encrypted files</span>
-        <label class="dropzone" id="dec-dropzone-file">
-          <input type="file" id="dec-file-input" multiple>
-          <p class="dz-title" id="dec-dz-file-title">Drop encrypted (.layr) or disguised image files</p>
-          <p class="dz-sub">Any layer-count — disguised images are auto-detected</p>
-        </label>
-      </div>
-      <div class="card">
-        <span class="label">.enck key files</span>
-        <label class="dropzone" id="dec-dropzone-enck">
-          <input type="file" id="dec-enck-input" accept=".enck" multiple>
-          <p class="dz-title" id="dec-dz-enck-title">Drop matching .enck files</p>
-          <p class="dz-sub">Same ones made during encryption</p>
-        </label>
-      </div>
+    <div class="card">
+      <span class="label">Encrypted files</span>
+      <label class="dropzone" id="dec-dropzone-file">
+        <input type="file" id="dec-file-input" multiple>
+        <p class="dz-title" id="dec-dz-file-title">Drop .lcv files or disguised images</p>
+        <p class="dz-sub">Disguised images are auto-detected</p>
+      </label>
+      <div class="queue-list" id="dec-queue" style="display:none; margin-top:14px;"></div>
     </div>
 
     <div class="card">
-      <div class="queue-list" id="dec-queue" style="display:none; margin-bottom:16px;"></div>
-      
-      <div class="pw-field show" id="dec-pw-field" style="display:none; margin-bottom:16px;">
-        <span class="label">Password</span>
-        <input type="password" id="dec-pw-input" placeholder="Password for protected keys or password-only images" autocomplete="current-password">
+      <span class="label">Passphrase</span>
+      <div class="pw-input-wrap">
+        <input type="password" id="dec-pw-input" placeholder="Enter the passphrase used to encrypt" autocomplete="current-password">
+        <button type="button" class="pw-eye" id="dec-pw-eye">Show</button>
       </div>
-      
-      <span class="label">Layer stack</span>
-      <div class="cube-grid" id="dec-stack"></div>
+      <p class="hint" style="font-size:12px;color:var(--text-dim);margin:10px 0 0;">Files encrypted with different passphrases can be dropped in the same batch — each is derived separately as needed.</p>
+    </div>
+
+    <div class="card">
+      <span class="label">Batch progress</span>
+      <div class="file-grid" id="dec-stack"></div>
       <button class="btn" id="dec-run-btn" disabled>Decrypt batch</button>
       <p class="status" id="dec-status"></p>
       <div class="results" id="dec-results"></div>
@@ -617,15 +575,14 @@
   </div>
 
   <footer>
-    <strong>How it works:</strong> every layer is its own AES-256-GCM pass with a fresh random key and nonce — decryption fails loudly (not silently) if a key, layer order, or byte is wrong, since GCM authenticates as well as encrypts. Nothing here ever leaves your browser: files are processed locally and never uploaded anywhere.
+    <strong>How it works:</strong> your passphrase is stretched into a 256-bit key with Argon2id (a memory-hard function, not a fast hash) using parameters stored alongside the ciphertext. Each file gets its own random salt per batch and a fresh random nonce, then one pass of AES-256-GCM — which fails loudly, not silently, if the passphrase, salt, or a single byte is wrong. Nothing here leaves your browser: files are processed locally. The only network request this page makes is fetching the Argon2 library code itself, once, from a CDN — never your files or passphrase.
   </footer>
 
 </div>
 
 <script>
 (() => {
-  // ---------- tabs (wired first and outside the try block below, so a
-  // later error in crypto/preview setup can never disable tab switching) ----------
+  // ---------- tabs ----------
   document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected','false'); });
@@ -638,6 +595,70 @@
 
   try {
   const subtle = window.crypto.subtle;
+
+  // ================= KDF LAYER =================
+  // Argon2id is memory-hard: unlike PBKDF2/SHA-256 (fast, GPU-parallelizable),
+  // each guess needs real RAM, which sharply limits how many guesses an
+  // attacker can run in parallel on a GPU/ASIC. If the library fails to load
+  // (offline, CDN blocked), we fall back to PBKDF2-SHA256 at a high iteration
+  // count so the tool still works — just with a visible warning, since it's
+  // meaningfully weaker.
+  const KDF_PRESETS = {
+    standard: { time: 2, mem: 65536 },   // 64 MB
+    strong:   { time: 3, mem: 262144 },  // 256 MB
+    max:      { time: 4, mem: 524288 },  // 512 MB
+  };
+  let argon2Ready = null; // Promise<boolean>
+  function checkArgon2() {
+    if (argon2Ready) return argon2Ready;
+    argon2Ready = new Promise(resolve => {
+      let settled = false;
+      const finish = ok => { if (!settled) { settled = true; resolve(ok); } };
+      if (window.argon2 && typeof window.argon2.hash === 'function') { finish(true); return; }
+      let tries = 0;
+      const iv = setInterval(() => {
+        tries++;
+        if (window.argon2 && typeof window.argon2.hash === 'function') { clearInterval(iv); finish(true); }
+        else if (tries > 40) { clearInterval(iv); finish(false); } // ~6s
+      }, 150);
+    });
+    return argon2Ready;
+  }
+  checkArgon2().then(ok => {
+    if (!ok) document.getElementById('kdf-fallback-banner').classList.add('show');
+  });
+
+  async function deriveKey(password, salt, kdfParams) {
+    const ok = await checkArgon2();
+    if (kdfParams.kdf === 'argon2id' || (kdfParams.kdf === undefined && ok)) {
+      if (!ok) throw new Error('This file needs Argon2id to decrypt, but the library failed to load. Check your connection and reload.');
+      const res = await window.argon2.hash({
+        pass: password,
+        salt: salt,
+        time: kdfParams.time,
+        mem: kdfParams.mem,
+        parallelism: 1,
+        hashLen: 32,
+        type: window.argon2.ArgonType.Argon2id,
+      });
+      const raw = res.hash instanceof Uint8Array ? res.hash : new Uint8Array(res.hash);
+      return subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    }
+    // PBKDF2 fallback
+    const baseKey = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    return subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: kdfParams.iterations || 600000, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+
+  function currentKdfParams() {
+    const preset = KDF_PRESETS[selectedKdf] || KDF_PRESETS.strong;
+    return { kdf: 'argon2id', time: preset.time, mem: preset.mem };
+  }
 
   // ---------- shared crypto helpers ----------
   function concatBuffers(...arrs) {
@@ -654,7 +675,6 @@
     new DataView(lenBuf.buffer).setUint16(0, nameBytes.byteLength, false);
     return concatBuffers(lenBuf.buffer, nameBytes.buffer, contentBuf);
   }
-
   function decodeHeader(buf) {
     const dv = new DataView(buf);
     const nameLen = dv.getUint16(0, false);
@@ -664,67 +684,11 @@
     return { filename, content };
   }
 
-  async function generateLayerKey() {
-    return subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
-  }
-  async function exportKeyB64(key) {
-    const raw = await subtle.exportKey('raw', key);
-    return arrayBufferToBase64(raw);
-  }
-  async function importKeyB64(b64) {
-    const raw = base64ToArrayBuffer(b64);
-    return subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
-  }
-  async function encryptLayer(buf, key) {
-    const iv = window.crypto.getRandomValues(new Uint8Array(12));
-    const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, key, buf);
-    return concatBuffers(iv.buffer, ct);
-  }
-  async function decryptLayer(buf, key) {
-    const iv = buf.slice(0, 12);
-    const ct = buf.slice(12);
-    return subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(iv) }, key, ct);
-  }
-
-  async function deriveKeyFromPassword(password, salt) {
-    const baseKey = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-    return subtle.deriveKey(
-      { name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' },
-      baseKey,
-      { name: 'AES-GCM', length: 256 },
-      false,
-      ['encrypt', 'decrypt']
-    );
-  }
-  async function wrapEnck(enckObj, password) {
-    const salt = window.crypto.getRandomValues(new Uint8Array(16));
-    const iv = window.crypto.getRandomValues(new Uint8Array(12));
-    const key = await deriveKeyFromPassword(password, salt);
-    const plaintext = new TextEncoder().encode(JSON.stringify(enckObj));
-    const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
-    return {
-      magic: 'ENCKP', version: 1,
-      salt: arrayBufferToBase64(salt.buffer),
-      iv: arrayBufferToBase64(iv.buffer),
-      data: arrayBufferToBase64(ct),
-    };
-  }
-  async function unwrapEnck(wrapped, password) {
-    const salt = new Uint8Array(base64ToArrayBuffer(wrapped.salt));
-    const iv = new Uint8Array(base64ToArrayBuffer(wrapped.iv));
-    const key = await deriveKeyFromPassword(password, salt);
-    const ct = base64ToArrayBuffer(wrapped.data);
-    const pt = await subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
-    return JSON.parse(new TextDecoder().decode(pt));
-  }
-
   function arrayBufferToBase64(buf) {
     let binary = '';
     const bytes = new Uint8Array(buf);
     const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-    }
+    for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
     return btoa(binary);
   }
   function base64ToArrayBuffer(b64) {
@@ -734,39 +698,160 @@
     return bytes.buffer;
   }
 
+  // ---------- LayerCrypt v2 container format ----------
+  // MAGIC(4) "LC2\0" | headerLen(2, big-endian) | headerJSON(UTF-8) | ciphertext
+  // headerJSON carries the kdf type/params + salt/iv (all needed pre-decrypt)
+  // and doubles as AES-GCM Additional Authenticated Data, so tampering with
+  // any of those values is caught by the auth tag, not silently accepted.
+  const FILE_MAGIC = new TextEncoder().encode('LC2\0');
+
+  function buildContainer(headerObj, ciphertextBuf) {
+    const headerBytes = new TextEncoder().encode(JSON.stringify(headerObj));
+    const lenBuf = new Uint8Array(2);
+    new DataView(lenBuf.buffer).setUint16(0, headerBytes.byteLength, false);
+    return concatBuffers(FILE_MAGIC.buffer, lenBuf.buffer, headerBytes.buffer, ciphertextBuf);
+  }
+  function parseContainer(buf) {
+    const magic = new Uint8Array(buf, 0, 4);
+    for (let i = 0; i < 4; i++) if (magic[i] !== FILE_MAGIC[i]) return null;
+    const headerLen = new DataView(buf, 4, 2).getUint16(0, false);
+    const headerBytes = new Uint8Array(buf, 6, headerLen);
+    const header = JSON.parse(new TextDecoder().decode(headerBytes));
+    const ciphertext = buf.slice(6 + headerLen);
+    return { header, headerBytes: headerBytes.buffer, ciphertext };
+  }
+
+  async function encryptToContainer(plainBuf, key, kdfParams, saltB64) {
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const header = { v: 2, ...kdfParams, salt: saltB64, iv: arrayBufferToBase64(iv.buffer) };
+    const headerBytes = new TextEncoder().encode(JSON.stringify(header));
+    const ct = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: headerBytes }, key, plainBuf);
+    return buildContainer(header, ct);
+  }
+  async function decryptContainer(buf, keyCache, password) {
+    const parsed = parseContainer(buf);
+    if (!parsed) throw new Error('NOT_LAYERCRYPT');
+    const { header, headerBytes, ciphertext } = parsed;
+    const salt = new Uint8Array(base64ToArrayBuffer(header.salt));
+    const iv = new Uint8Array(base64ToArrayBuffer(header.iv));
+    const cacheKey = header.salt + '|' + header.kdf + '|' + header.time + '|' + header.mem + '|' + (header.iterations || '');
+    let keyPromise = keyCache.get(cacheKey);
+    if (!keyPromise) {
+      keyPromise = deriveKey(password, salt, header);
+      keyCache.set(cacheKey, keyPromise);
+    }
+    const key = await keyPromise;
+    const pt = await subtle.decrypt({ name: 'AES-GCM', iv, additionalData: headerBytes }, key, ciphertext);
+    return pt;
+  }
+
   // ---------- steganographic wrapper ----------
-  // Appends the real payload after a normal cover image's own bytes, with a
-  // footer (length + magic) at the very end so decrypt can find it in O(1)
-  // without needing to understand the cover format's own end-of-file marker.
-  // Any standard image viewer just renders the cover and ignores the trailer.
-  // Two magic values distinguish the two payload flavors a disguised image
-  // can carry: a normal layered .layr blob (still needs an external .enck),
-  // or a self-contained single-password payload (salt + iv + ciphertext,
-  // nothing else required to decrypt).
   const STEGO_MAGIC = new TextEncoder().encode('LYRCSTEG');
-  const STEGO_PW_MAGIC = new TextEncoder().encode('LYRCSTPW');
-  function wrapAsStego(coverBuf, payloadBuf, magic = STEGO_MAGIC) {
+  function wrapAsStego(coverBuf, payloadBuf) {
     const lenBuf = new Uint8Array(4);
     new DataView(lenBuf.buffer).setUint32(0, payloadBuf.byteLength, false);
-    return concatBuffers(coverBuf, payloadBuf, lenBuf.buffer, magic.buffer);
+    return concatBuffers(coverBuf, payloadBuf, lenBuf.buffer, STEGO_MAGIC.buffer);
   }
   function detectStegoWrapper(buf) {
-    const magicLen = STEGO_MAGIC.byteLength; // both magics are the same length
+    const magicLen = STEGO_MAGIC.byteLength;
     const footerLen = magicLen + 4;
-    if (buf.byteLength < footerLen) return { kind: 'plain', payload: buf };
+    if (buf.byteLength < footerLen) return null;
     const tail = new Uint8Array(buf, buf.byteLength - magicLen);
-    const matches = (magic) => {
-      for (let i = 0; i < magicLen; i++) { if (tail[i] !== magic[i]) return false; }
-      return true;
-    };
-    let kind;
-    if (matches(STEGO_MAGIC)) kind = 'stego';
-    else if (matches(STEGO_PW_MAGIC)) kind = 'stego-pw';
-    else return { kind: 'plain', payload: buf };
+    for (let i = 0; i < magicLen; i++) if (tail[i] !== STEGO_MAGIC[i]) return null;
     const len = new DataView(buf, buf.byteLength - footerLen, 4).getUint32(0, false);
     const payloadStart = buf.byteLength - footerLen - len;
-    if (payloadStart < 0) return { kind: 'plain', payload: buf };
-    return { kind, payload: buf.slice(payloadStart, payloadStart + len) };
+    if (payloadStart < 0) return null;
+    return buf.slice(payloadStart, payloadStart + len);
+  }
+
+  // ---------- password strength ----------
+  const COMMON_PASSWORDS = new Set([
+    'password','123456','123456789','qwerty','12345678','111111','1234567890',
+    '1234567','password1','12345','qwerty123','abc123','letmein','admin',
+    'welcome','monkey','login','iloveyou','000000','dragon','master','sunshine',
+    'princess','football','passw0rd','trustno1','superman','starwars','hello',
+    'freedom','whatever'
+  ]);
+  function estimateStrength(pw) {
+    if (!pw) return { bits: 0, label: 'Enter a passphrase', level: 0, timeStr: '' };
+    const lower = pw.toLowerCase();
+    if (COMMON_PASSWORDS.has(lower)) return { bits: 0, label: 'Extremely weak — a top-used password', level: 0, timeStr: 'instant', isCommon: true };
+
+    let charset = 0;
+    if (/[a-z]/.test(pw)) charset += 26;
+    if (/[A-Z]/.test(pw)) charset += 26;
+    if (/[0-9]/.test(pw)) charset += 10;
+    if (/[^A-Za-z0-9]/.test(pw)) charset += 32;
+    if (charset === 0) charset = 1;
+    let bits = pw.length * Math.log2(charset);
+
+    // Penalize heavy repetition / simple sequences a little, since raw
+    // charset math overestimates strength for things like "aaaaaaaaaaaa".
+    const uniqueChars = new Set(pw).size;
+    if (uniqueChars < pw.length / 3) bits *= 0.5;
+
+    // Assume a well-resourced attacker running Argon2id at our own cost
+    // parameters can only manage a modest guess rate per second (memory-hard
+    // KDFs are deliberately expensive) — this is an approximation to give a
+    // rough sense of scale, not a guarantee.
+    const guessesPerSecond = 20;
+    const avgGuesses = Math.pow(2, bits - 1);
+    const seconds = avgGuesses / guessesPerSecond;
+
+    let level, label;
+    if (bits < 40) { level = 0; label = 'Weak'; }
+    else if (bits < 60) { level = 1; label = 'Reasonable'; }
+    else if (bits < 80) { level = 2; label = 'Strong'; }
+    else { level = 3; label = 'Very strong'; }
+
+    return { bits, label, level, timeStr: formatDuration(seconds) };
+  }
+  function formatDuration(seconds) {
+    if (seconds < 1) return 'instant';
+    const units = [
+      ['century', 3153600000], ['year', 31536000], ['day', 86400],
+      ['hour', 3600], ['minute', 60], ['second', 1]
+    ];
+    for (const [name, secs] of units) {
+      if (seconds >= secs) {
+        const n = Math.round(seconds / secs);
+        return `~${n.toLocaleString()} ${name}${n === 1 ? '' : 's'}`;
+      }
+    }
+    return 'instant';
+  }
+  const STRENGTH_COLORS = ['var(--danger)', 'var(--amber)', 'var(--lime-dim)', 'var(--lime)'];
+
+  function wireStrengthMeter(input, fillEl, labelEl, timeEl, commonBanner) {
+    input.addEventListener('input', () => {
+      const r = estimateStrength(input.value);
+      const pct = Math.min(100, (r.bits / 100) * 100);
+      fillEl.style.width = pct + '%';
+      fillEl.style.background = STRENGTH_COLORS[r.level];
+      labelEl.textContent = r.label;
+      labelEl.style.color = STRENGTH_COLORS[r.level];
+      timeEl.textContent = r.timeStr ? `est. crack time: ${r.timeStr}` : '';
+      if (commonBanner) commonBanner.classList.toggle('show', !!r.isCommon);
+    });
+  }
+
+  function generateStrongPassword(length = 20) {
+    // Deliberately avoids ambiguous look-alike characters (0/O, 1/l/I) so a
+    // password that has to be retyped or read off a screen is less error-prone.
+    const charset = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*-_=+';
+    const bytes = window.crypto.getRandomValues(new Uint32Array(length));
+    let out = '';
+    for (let i = 0; i < length; i++) out += charset[bytes[i] % charset.length];
+    return out;
+  }
+
+  function wirePasswordField(input, eyeBtn) {
+    eyeBtn.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      input.classList.toggle('pw-input', show);
+      eyeBtn.textContent = show ? 'Hide' : 'Show';
+    });
   }
 
   // ---------- file preview helpers ----------
@@ -815,10 +900,7 @@
     if (currentPreviewUrl) { URL.revokeObjectURL(currentPreviewUrl); currentPreviewUrl = null; }
     previewOverlay.classList.add('show');
 
-    if (!cat) {
-      showPreviewFallback('No preview available for this file type.');
-      return;
-    }
+    if (!cat) { showPreviewFallback('No preview available for this file type.'); return; }
 
     if (cat.type === 'text') {
       previewBody.classList.add('is-text');
@@ -865,7 +947,6 @@
       previewBody.appendChild(audio);
     }
   }
-
   function closePreview() {
     previewOverlay.classList.remove('show');
     previewBody.innerHTML = '';
@@ -875,27 +956,21 @@
   previewOverlay.addEventListener('click', e => { if (e.target === previewOverlay) closePreview(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(); });
 
-  // ---------- grid rendering ----------
+  // ---------- batch progress grid ----------
   function computeGrid(n) {
     const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
     const rows = Math.max(1, Math.ceil(n / cols));
     return { cols, rows, total: cols * rows };
   }
-
   function renderStack(container, count) {
     container.innerHTML = '';
-    if (count <= 0) {
-      container.style.gridTemplateColumns = '';
-      container.style.gridTemplateRows = '';
-      return;
-    }
+    if (count <= 0) { container.style.gridTemplateColumns = ''; container.style.gridTemplateRows = ''; return; }
     const { cols, rows, total } = computeGrid(count);
     container.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
     container.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
     const gap = cols > 15 ? 1 : cols > 8 ? 2 : 4;
     container.style.gap = gap + 'px';
     const showLabels = cols <= 10;
-
     for (let i = 0; i < total; i++) {
       const cell = document.createElement('div');
       if (i < count) {
@@ -908,24 +983,17 @@
           cell.appendChild(n);
         }
       } else {
-        cell.className = 'plate ghost';
+        cell.className = 'plate';
+        cell.style.visibility = 'hidden';
       }
       container.appendChild(cell);
     }
   }
-
-  function setStackState(container, doneUpTo, activeIndex) {
-    const plates = container.querySelectorAll('.plate:not(.ghost)');
-    plates.forEach((plate, i) => {
-      plate.classList.toggle('done', i < doneUpTo);
-      plate.classList.toggle('active', i === activeIndex);
-    });
-  }
-
-  const STEP_DELAY_MS = 3;
-  async function animateStep(container, index, mark) {
-    setStackState(container, mark === 'done' ? index + 1 : index, index);
-    await new Promise(r => setTimeout(r, STEP_DELAY_MS));
+  function setFileState(container, index, state) {
+    const plate = container.querySelector(`.plate[data-index="${index}"]`);
+    if (!plate) return;
+    plate.classList.remove('active', 'done', 'failed');
+    if (state) plate.classList.add(state);
   }
 
   function formatBytes(n) {
@@ -935,53 +1003,60 @@
     return (n/1024/1024/1024).toFixed(2) + ' GB';
   }
 
-  function triggerDownload(url, filename) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  }
-
-  function closeAllHybridMenus() {
-    document.querySelectorAll('.hybrid-menu.open').forEach(m => m.classList.remove('open'));
-  }
-  document.addEventListener('click', closeAllHybridMenus);
-
   // ================= ENCRYPT PANEL =================
   const encDropzone = document.getElementById('enc-dropzone');
   const encFileInput = document.getElementById('enc-file-input');
   const encDzTitle = document.getElementById('enc-dz-title');
   const encDzSub = document.getElementById('enc-dz-sub');
   const encQueue = document.getElementById('enc-queue');
-  const encLayerCountEl = document.getElementById('enc-layer-count');
-  const encPwEnable = document.getElementById('enc-pw-enable');
-  const encPwField = document.getElementById('enc-pw-field');
   const encPwInput = document.getElementById('enc-pw-input');
+  const encPwEye = document.getElementById('enc-pw-eye');
+  const encPwGen = document.getElementById('enc-pw-gen');
+  const encStrengthFill = document.getElementById('enc-strength-fill');
+  const encStrengthLabel = document.getElementById('enc-strength-label');
+  const encStrengthTime = document.getElementById('enc-strength-time');
+  const encCommonBanner = document.getElementById('enc-common-pw-banner');
   const encStegoEnable = document.getElementById('enc-stego-enable');
   const encStegoField = document.getElementById('enc-stego-field');
   const encStegoDropzone = document.getElementById('enc-stego-dropzone');
   const encStegoInput = document.getElementById('enc-stego-input');
   const encStegoDzTitle = document.getElementById('enc-stego-dz-title');
-  const encStegoPwEnable = document.getElementById('enc-stego-pw-enable');
-  const encStegoPwField = document.getElementById('enc-stego-pw-field');
-  const encStegoPwInput = document.getElementById('enc-stego-pw-input');
   const encRunBtn = document.getElementById('enc-run-btn');
   const encStatus = document.getElementById('enc-status');
   const encResults = document.getElementById('enc-results');
   const encStackEl = document.getElementById('enc-stack');
+  const encKdfOptions = document.getElementById('enc-kdf-options');
 
   let encFilesList = [];
-  let encLayerCount = 3;
   let encStegoCoverFile = null;
-  renderStack(encStackEl, encLayerCount);
+  let selectedKdf = 'strong';
+  renderStack(encStackEl, 0);
+  wirePasswordField(encPwInput, encPwEye);
+  wireStrengthMeter(encPwInput, encStrengthFill, encStrengthLabel, encStrengthTime, encCommonBanner);
+
+  encKdfOptions.querySelectorAll('.kdf-opt').forEach(btn => {
+    btn.addEventListener('click', () => {
+      encKdfOptions.querySelectorAll('.kdf-opt').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      selectedKdf = btn.dataset.kdf;
+    });
+  });
+
+  encPwGen.addEventListener('click', () => {
+    const pw = generateStrongPassword(20);
+    encPwInput.value = pw;
+    encPwInput.type = 'text';
+    encPwEye.textContent = 'Hide';
+    encPwInput.dispatchEvent(new Event('input'));
+    encStatus.textContent = 'Generated — copy it into a password manager now. There is no way to recover your files without it.';
+    encStatus.classList.remove('error', 'ok');
+  });
 
   function updateEncButtonState() {
     const stegoOk = !encStegoEnable.checked || !!encStegoCoverFile;
-    const stegoPwOk = !(encStegoEnable.checked && encStegoPwEnable.checked) || encStegoPwInput.value.length > 0;
-    encRunBtn.disabled = encFilesList.length === 0 || !stegoOk || !stegoPwOk;
+    encRunBtn.disabled = encFilesList.length === 0 || !encPwInput.value || !stegoOk;
   }
+  encPwInput.addEventListener('input', updateEncButtonState);
 
   encDropzone.addEventListener('dragover', e => { e.preventDefault(); encDropzone.classList.add('drag'); });
   encDropzone.addEventListener('dragleave', () => encDropzone.classList.remove('drag'));
@@ -989,16 +1064,15 @@
     e.preventDefault(); encDropzone.classList.remove('drag');
     if (e.dataTransfer.files.length) { encFileInput.files = e.dataTransfer.files; handleEncFiles(e.dataTransfer.files); }
   });
-  encFileInput.addEventListener('change', () => {
-    if (encFileInput.files.length) handleEncFiles(encFileInput.files);
-  });
+  encFileInput.addEventListener('change', () => { if (encFileInput.files.length) handleEncFiles(encFileInput.files); });
 
   function handleEncFiles(files) {
     encFilesList = Array.from(files);
     encResults.classList.remove('show');
     encResults.innerHTML = '';
     encStatus.textContent = '';
-    
+    renderStack(encStackEl, encFilesList.length);
+
     if (encFilesList.length === 0) {
       encDzTitle.textContent = "Drop files here, or click to browse";
       encDzTitle.classList.remove('dz-file');
@@ -1015,7 +1089,6 @@
       encDzTitle.textContent = `${encFilesList.length} files selected`;
       encDzTitle.classList.add('dz-file');
       encDzSub.style.display = 'none';
-      
       encQueue.innerHTML = '';
       encFilesList.forEach(file => {
         const item = document.createElement('div');
@@ -1036,23 +1109,6 @@
     updateEncButtonState();
   }
 
-  function setEncLayerCount(n) {
-    n = Math.round(n);
-    if (isNaN(n)) n = 1;
-    n = Math.max(1, Math.min(300, n));
-    encLayerCount = n;
-    encLayerCountEl.value = n;
-    renderStack(encStackEl, n);
-  }
-  document.getElementById('enc-layer-minus').addEventListener('click', () => setEncLayerCount(encLayerCount - 1));
-  document.getElementById('enc-layer-plus').addEventListener('click', () => setEncLayerCount(encLayerCount + 1));
-  encLayerCountEl.addEventListener('change', () => setEncLayerCount(parseInt(encLayerCountEl.value, 10)));
-  encLayerCountEl.addEventListener('blur', () => setEncLayerCount(parseInt(encLayerCountEl.value, 10) || 1));
-
-  encPwEnable.addEventListener('change', () => {
-    encPwField.classList.toggle('show', encPwEnable.checked);
-  });
-
   encStegoEnable.addEventListener('change', () => {
     encStegoField.classList.toggle('show', encStegoEnable.checked);
     updateEncButtonState();
@@ -1063,9 +1119,7 @@
     e.preventDefault(); encStegoDropzone.classList.remove('drag');
     if (e.dataTransfer.files.length) { encStegoInput.files = e.dataTransfer.files; handleStegoCover(e.dataTransfer.files[0]); }
   });
-  encStegoInput.addEventListener('change', () => {
-    if (encStegoInput.files.length) handleStegoCover(encStegoInput.files[0]);
-  });
+  encStegoInput.addEventListener('change', () => { if (encStegoInput.files.length) handleStegoCover(encStegoInput.files[0]); });
   function handleStegoCover(file) {
     encStegoCoverFile = file;
     encStegoDzTitle.textContent = file.name;
@@ -1073,187 +1127,75 @@
     updateEncButtonState();
   }
 
-  encStegoPwEnable.addEventListener('change', () => {
-    encStegoPwField.classList.toggle('show', encStegoPwEnable.checked);
-    updateEncButtonState();
-  });
-  encStegoPwInput.addEventListener('input', updateEncButtonState);
-
-  function createEncHybridButton(filename, encBlob, enckBlob, payloadExt) {
+  function createResultRow(container, filename, blob) {
     const row = document.createElement('div');
     row.className = 'result-row';
-
     const nameSpan = document.createElement('span');
     nameSpan.className = 'fname';
     nameSpan.textContent = filename;
     row.appendChild(nameSpan);
-
-    const hybridContainer = document.createElement('div');
-    hybridContainer.className = 'hybrid-btn';
-
-    const mainBtn = document.createElement('button');
-    mainBtn.className = 'hybrid-main';
-    mainBtn.textContent = 'Save';
-
-    const encUrl = URL.createObjectURL(encBlob);
-    const enckUrl = URL.createObjectURL(enckBlob);
-    const outName1 = filename + payloadExt;
-    const outName2 = filename + '.enck';
-
-    // Click "Save" download both layers and keys instantly.
-    // Both triggerDownload() calls stay synchronous in this same click
-    // handler on purpose — iOS Safari drops a download that fires from a
-    // setTimeout callback because it's no longer inside the user gesture.
-    mainBtn.onclick = () => {
-      triggerDownload(encUrl, outName1);
-      triggerDownload(enckUrl, outName2);
-    };
-
-    const toggleBtn = document.createElement('button');
-    toggleBtn.className = 'hybrid-toggle';
-    toggleBtn.type = 'button';
-    toggleBtn.textContent = '▾';
-
-    const menu = document.createElement('div');
-    menu.className = 'hybrid-menu';
-
-    // :hover never fires on iOS touch, so the toggle also needs an explicit
-    // tap handler that flips a .open class (see closeAllHybridMenus below).
-    toggleBtn.onclick = (e) => {
-      e.stopPropagation();
-      const willOpen = !menu.classList.contains('open');
-      closeAllHybridMenus();
-      if (willOpen) menu.classList.add('open');
-    };
-
-    const itemEnc = document.createElement('button');
-    itemEnc.className = 'hybrid-item';
-    itemEnc.type = 'button';
-    itemEnc.textContent = 'Save Payload (' + payloadExt + ')';
-    itemEnc.onclick = () => { triggerDownload(encUrl, outName1); closeAllHybridMenus(); };
-
-    const itemEnck = document.createElement('button');
-    itemEnck.className = 'hybrid-item';
-    itemEnck.type = 'button';
-    itemEnck.textContent = 'Save Key (.enck)';
-    itemEnck.onclick = () => { triggerDownload(enckUrl, outName2); closeAllHybridMenus(); };
-
-    menu.appendChild(itemEnc);
-    menu.appendChild(itemEnck);
-
-    hybridContainer.appendChild(mainBtn);
-    hybridContainer.appendChild(toggleBtn);
-    hybridContainer.appendChild(menu);
-
-    row.appendChild(hybridContainer);
-    encResults.appendChild(row);
-  }
-
-  // Password-only mode produces a single self-contained file — no key file
-  // to pair with it, so this is just a plain Save link rather than the
-  // dropdown-style hybrid button used for the key-file mode above.
-  function createStegoPwResultRow(outputFilename, blob) {
-    const row = document.createElement('div');
-    row.className = 'result-row';
-
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'fname';
-    nameSpan.textContent = outputFilename;
-    row.appendChild(nameSpan);
-
     const saveLink = document.createElement('a');
     saveLink.textContent = 'Save';
     saveLink.href = URL.createObjectURL(blob);
-    saveLink.download = outputFilename;
+    saveLink.download = filename;
     row.appendChild(saveLink);
-
-    encResults.appendChild(row);
+    container.appendChild(row);
   }
 
   encRunBtn.addEventListener('click', async () => {
-    if (!encFilesList.length) return;
+    if (!encFilesList.length || !encPwInput.value) return;
     encRunBtn.disabled = true;
     encResults.innerHTML = '';
     encResults.classList.remove('show');
-    encStatus.classList.remove('error');
-    
+    encStatus.classList.remove('error', 'ok');
+    renderStack(encStackEl, encFilesList.length);
+
     try {
+      const kdfParams = currentKdfParams();
+      const salt = window.crypto.getRandomValues(new Uint8Array(16));
+      const saltB64 = arrayBufferToBase64(salt.buffer);
+
+      encStatus.textContent = 'Deriving key from passphrase (this is deliberately slow — that\u2019s what protects it)…';
+      const key = await deriveKey(encPwInput.value, salt, kdfParams);
+
+      let successCount = 0;
       for (let fIdx = 0; fIdx < encFilesList.length; fIdx++) {
         const file = encFilesList[fIdx];
-        encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Processing ${file.name}…`;
+        setFileState(encStackEl, fIdx, 'active');
+        encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Encrypting ${file.name}…`;
 
-        const contentBuf = await file.arrayBuffer();
-        let buf = encodeHeader(file.name, contentBuf);
+        try {
+          const contentBuf = await file.arrayBuffer();
+          const plainBuf = encodeHeader(file.name, contentBuf);
+          const container = await encryptToContainer(plainBuf, key, kdfParams, saltB64);
 
-        const useStegoPw = encStegoEnable.checked && encStegoCoverFile && encStegoPwEnable.checked && encStegoPwInput.value.length > 0;
-        if (useStegoPw) {
-          encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Deriving password key for ${file.name}…`;
-          const salt = window.crypto.getRandomValues(new Uint8Array(16));
-          const iv = window.crypto.getRandomValues(new Uint8Array(12));
-          const pwKey = await deriveKeyFromPassword(encStegoPwInput.value, salt);
-          const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, pwKey, buf);
-          const innerPayload = concatBuffers(salt.buffer, iv.buffer, ct);
+          let outBuf = container;
+          let outMime = 'application/octet-stream';
+          let outName = file.name + '.lcv';
 
-          encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Disguising ${file.name} as an image…`;
-          const coverBuf = await encStegoCoverFile.arrayBuffer();
-          const outBuf = wrapAsStego(coverBuf, innerPayload, STEGO_PW_MAGIC);
-          const outMime = encStegoCoverFile.type || 'image/jpeg';
-          const coverExt = getExt(encStegoCoverFile.name);
-          const outExt = coverExt ? ('.' + coverExt) : '.jpg';
+          if (encStegoEnable.checked && encStegoCoverFile) {
+            const coverBuf = await encStegoCoverFile.arrayBuffer();
+            outBuf = wrapAsStego(coverBuf, container);
+            outMime = encStegoCoverFile.type || 'image/jpeg';
+            const coverExt = getExt(encStegoCoverFile.name);
+            outName = file.name + (coverExt ? ('.' + coverExt) : '.jpg');
+          }
 
-          createStegoPwResultRow(file.name + outExt, new Blob([outBuf], { type: outMime }));
-          continue;
+          createResultRow(encResults, outName, new Blob([outBuf], { type: outMime }));
+          setFileState(encStackEl, fIdx, 'done');
+          successCount++;
+        } catch (fileErr) {
+          console.error(fileErr);
+          setFileState(encStackEl, fIdx, 'failed');
         }
-
-        const keysB64 = [];
-
-        renderStack(encStackEl, encLayerCount);
-
-        for (let i = 0; i < encLayerCount; i++) {
-          encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Encrypting layer ${i + 1}/${encLayerCount} of ${file.name}…`;
-          await animateStep(encStackEl, i, 'active');
-          const key = await generateLayerKey();
-          keysB64.push(await exportKeyB64(key));
-          buf = await encryptLayer(buf, key);
-          await animateStep(encStackEl, i, 'done');
-        }
-        setStackState(encStackEl, encLayerCount, -1);
-
-        let enck = { magic: 'ENCK', version: 1, layerCount: encLayerCount, algorithm: 'AES-256-GCM', keys: keysB64 };
-
-        let enckFileContent;
-        if (encPwEnable.checked && encPwInput.value.length > 0) {
-          encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Password-protecting keys…`;
-          const wrapped = await wrapEnck(enck, encPwInput.value);
-          enckFileContent = JSON.stringify(wrapped);
-        } else {
-          enckFileContent = JSON.stringify(enck);
-        }
-
-        let outBuf = buf;
-        let outMime = 'application/octet-stream';
-        let outExt = '.layr';
-        if (encStegoEnable.checked && encStegoCoverFile) {
-          encStatus.textContent = `[${fIdx + 1}/${encFilesList.length}] Disguising ${file.name} as an image…`;
-          const coverBuf = await encStegoCoverFile.arrayBuffer();
-          outBuf = wrapAsStego(coverBuf, buf);
-          outMime = encStegoCoverFile.type || 'image/jpeg';
-          const coverExt = getExt(encStegoCoverFile.name);
-          outExt = coverExt ? ('.' + coverExt) : '.jpg';
-        }
-
-        const encBlob = new Blob([outBuf], { type: outMime });
-        const enckBlob = new Blob([enckFileContent], { type: 'application/json' });
-
-        createEncHybridButton(file.name, encBlob, enckBlob, outExt);
       }
 
       encResults.classList.add('show');
-      encStatus.textContent = `Done — Successfully encrypted all ${encFilesList.length} files.`;
-      encStatus.classList.add('ok');
+      encStatus.textContent = `Done — encrypted ${successCount}/${encFilesList.length} files.`;
+      encStatus.classList.add(successCount === encFilesList.length ? 'ok' : 'error');
     } catch (err) {
       console.error(err);
-      encStatus.textContent = 'Batch encryption stalled: ' + err.message;
+      encStatus.textContent = 'Batch encryption failed: ' + err.message;
       encStatus.classList.add('error');
     } finally {
       encRunBtn.disabled = false;
@@ -1264,27 +1206,22 @@
   const decDropzoneFile = document.getElementById('dec-dropzone-file');
   const decFileInput = document.getElementById('dec-file-input');
   const decDzFileTitle = document.getElementById('dec-dz-file-title');
-  const decDropzoneEnck = document.getElementById('dec-dropzone-enck');
-  const decEnckInput = document.getElementById('dec-enck-input');
-  const decDzEnckTitle = document.getElementById('dec-dz-enck-title');
   const decQueue = document.getElementById('dec-queue');
-  const decPwField = document.getElementById('dec-pw-field');
   const decPwInput = document.getElementById('dec-pw-input');
+  const decPwEye = document.getElementById('dec-pw-eye');
   const decRunBtn = document.getElementById('dec-run-btn');
   const decStatus = document.getElementById('dec-status');
   const decResults = document.getElementById('dec-results');
   const decStackEl = document.getElementById('dec-stack');
 
   let decFilesList = [];
-  let decEnckFilesList = [];
   renderStack(decStackEl, 0);
+  wirePasswordField(decPwInput, decPwEye);
 
   function updateDecButtonState() {
-    // A key file isn't required up front anymore — password-only disguised
-    // images need none at all. Missing-key cases still get caught per-file
-    // when the batch actually runs.
-    decRunBtn.disabled = decFilesList.length === 0;
+    decRunBtn.disabled = decFilesList.length === 0 || !decPwInput.value;
   }
+  decPwInput.addEventListener('input', updateDecButtonState);
 
   decDropzoneFile.addEventListener('dragover', e => { e.preventDefault(); decDropzoneFile.classList.add('drag'); });
   decDropzoneFile.addEventListener('dragleave', () => decDropzoneFile.classList.remove('drag'));
@@ -1293,7 +1230,7 @@
     if (e.dataTransfer.files.length) { decFileInput.files = e.dataTransfer.files; handleDecFiles(e.dataTransfer.files); }
   });
   decFileInput.addEventListener('change', () => { if (decFileInput.files.length) handleDecFiles(decFileInput.files); });
-  
+
   function handleDecFiles(files) {
     decFilesList = Array.from(files);
     decDzFileTitle.textContent = decFilesList.length === 1 ? decFilesList[0].name : `${decFilesList.length} encrypted files`;
@@ -1301,80 +1238,22 @@
     decResults.classList.remove('show');
     decResults.innerHTML = '';
     decStatus.textContent = '';
-    syncDecQueueUI();
-  }
+    renderStack(decStackEl, decFilesList.length);
 
-  decDropzoneEnck.addEventListener('dragover', e => { e.preventDefault(); decDropzoneEnck.classList.add('drag'); });
-  decDropzoneEnck.addEventListener('dragleave', () => decDropzoneEnck.classList.remove('drag'));
-  decDropzoneEnck.addEventListener('drop', e => {
-    e.preventDefault(); decDropzoneEnck.classList.remove('drag');
-    if (e.dataTransfer.files.length) { decEnckInput.files = e.dataTransfer.files; handleEnckFiles(e.dataTransfer.files); }
-  });
-  decEnckInput.addEventListener('change', () => { if (decEnckInput.files.length) handleEnckFiles(decEnckInput.files); });
-
-  function handleEnckFiles(files) {
-    decEnckFilesList = Array.from(files);
-    decDzEnckTitle.textContent = decEnckFilesList.length === 1 ? decEnckFilesList[0].name : `${decEnckFilesList.length} key files`;
-    decDzEnckTitle.classList.add('dz-file');
-    decResults.classList.remove('show');
-    decResults.innerHTML = '';
-    decStatus.textContent = '';
-    syncDecQueueUI();
-  }
-
-  // Decoupled filename matching algorithm to auto-pair encrypted payloads with their respective keys
-  function matchPairs() {
-    const pairs = [];
-    decFilesList.forEach(layrFile => {
-      const layrBaseName = layrFile.name.toLowerCase().replace(/\.(layr|jpg|jpeg|png|webp|gif|bmp)$/, '');
-      let matchedKey = decEnckFilesList.find(enckFile => {
-        const enckBaseName = enckFile.name.toLowerCase().replace(/\.enck$/, '').replace(/\.enckp$/, '');
-        return enckBaseName === layrBaseName || enckBaseName === layrFile.name.toLowerCase();
-      });
-      
-      // Fallback fallback: If exactly 1 payload and 1 key exist, pair them up regardless of naming drift
-      if (!matchedKey && decFilesList.length === 1 && decEnckFilesList.length === 1) {
-        matchedKey = decEnckFilesList[0];
-      }
-      pairs.push({ layr: layrFile, enck: matchedKey });
-    });
-    return pairs;
-  }
-
-  function syncDecQueueUI() {
-    if (decFilesList.length === 0 && decEnckFilesList.length === 0) {
-      decQueue.style.display = 'none';
-      decPwField.style.display = 'none';
-      updateDecButtonState();
-      return;
-    }
-
-    const pairs = matchPairs();
     decQueue.innerHTML = '';
-    
-    pairs.forEach(p => {
+    decFilesList.forEach(f => {
       const item = document.createElement('div');
       item.className = 'queue-item';
-      const keyLabel = p.enck ? p.enck.name : '<span style="color:var(--text-dim)">no key file loaded (ok if this is a password-only image)</span>';
-      item.innerHTML = `<span class="q-name">${p.layr.name} ➔ ${keyLabel}</span>`;
+      item.innerHTML = `<span class="q-name">${f.name}</span><span class="q-size">${formatBytes(f.size)}</span>`;
       decQueue.appendChild(item);
     });
-
-    decQueue.style.display = 'block';
-
-    // Keep the password box available whenever there's anything to decrypt —
-    // it now covers both password-protected .enck files and password-only
-    // disguised images, and we can't tell which without reading file bytes.
-    if (decEnckFilesList.length > 0 || decFilesList.length > 0) {
-      decPwField.style.display = 'block';
-    }
+    decQueue.style.display = decFilesList.length ? 'block' : 'none';
     updateDecButtonState();
   }
 
   function appendDecResultRow(filename, blob, decCat) {
     const row = document.createElement('div');
     row.className = 'result-row';
-
     const nameSpan = document.createElement('span');
     nameSpan.className = 'fname';
     nameSpan.textContent = filename;
@@ -1382,7 +1261,6 @@
 
     const actions = document.createElement('div');
     actions.className = 'result-actions';
-
     if (decCat) {
       const viewBtn = document.createElement('button');
       viewBtn.type = 'button';
@@ -1391,158 +1269,83 @@
       viewBtn.onclick = () => openPreview(filename, blob);
       actions.appendChild(viewBtn);
     }
-
     const saveLink = document.createElement('a');
     saveLink.textContent = 'Save';
     saveLink.href = URL.createObjectURL(blob);
     saveLink.download = filename;
     actions.appendChild(saveLink);
-
     row.appendChild(actions);
     decResults.appendChild(row);
   }
-
   function appendDecErrorRow(filename, message) {
     const row = document.createElement('div');
     row.className = 'result-row';
     row.style.borderColor = 'var(--danger)';
-
     const errSpan = document.createElement('span');
     errSpan.className = 'fname';
     errSpan.style.color = 'var(--danger)';
-    errSpan.textContent = `${filename} ➔ Failed: ${message}`;
+    errSpan.textContent = `${filename} ➔ ${message}`;
     row.appendChild(errSpan);
-
     decResults.appendChild(row);
   }
 
   decRunBtn.addEventListener('click', async () => {
-    if (!decFilesList.length) return;
+    if (!decFilesList.length || !decPwInput.value) return;
     decRunBtn.disabled = true;
     decResults.innerHTML = '';
     decResults.classList.remove('show');
-    decStatus.classList.remove('error');
+    decStatus.classList.remove('error', 'ok');
+    renderStack(decStackEl, decFilesList.length);
 
-    const pairs = matchPairs();
+    const keyCache = new Map();
     let solvedCount = 0;
 
     try {
-      for (let pIdx = 0; pIdx < decFilesList.length; pIdx++) {
-        const layrFile = decFilesList[pIdx];
-        decStatus.textContent = `[${pIdx + 1}/${decFilesList.length}] Reading ${layrFile.name}…`;
-
-        const rawBuf = await layrFile.arrayBuffer();
-        const detected = detectStegoWrapper(rawBuf);
-
-        // Password-only disguised image: fully self-contained, no .enck needed.
-        if (detected.kind === 'stego-pw') {
-          if (!decPwInput.value) {
-            appendDecErrorRow(layrFile.name, 'This is a password-only image — enter the password above.');
-            continue;
-          }
-          try {
-            const salt = new Uint8Array(detected.payload.slice(0, 16));
-            const iv = new Uint8Array(detected.payload.slice(16, 28));
-            const ct = detected.payload.slice(28);
-            const pwKey = await deriveKeyFromPassword(decPwInput.value, salt);
-            const pt = await subtle.decrypt({ name: 'AES-GCM', iv }, pwKey, ct);
-            const { filename, content } = decodeHeader(pt);
-            const decCat = categorize(filename);
-            const blob = new Blob([content], decCat && decCat.mime ? { type: decCat.mime } : undefined);
-            appendDecResultRow(filename, blob, decCat);
-            solvedCount++;
-          } catch (err) {
-            appendDecErrorRow(layrFile.name, 'Wrong password, or this image was not disguised by this app.');
-          }
-          continue;
-        }
-
-        // Otherwise: normal .layr (or key-file-based disguised image) flow — needs a paired .enck.
-        const pair = pairs.find(p => p.layr === layrFile);
-        if (!pair || !pair.enck) {
-          appendDecErrorRow(layrFile.name, 'No matching key file loaded.');
-          continue;
-        }
-
-        decStatus.textContent = `[${pIdx + 1}/${decFilesList.length}] Checking cryptographic keys for ${layrFile.name}…`;
-
-        let enckRaw;
-        try {
-          const keyText = await pair.enck.text();
-          enckRaw = JSON.parse(keyText);
-        } catch (e) {
-          appendDecErrorRow(layrFile.name, 'Key file data is malformed.');
-          continue;
-        }
-
-        let enck = enckRaw;
-        if (enck.magic === 'ENCKP') {
-          if (!decPwInput.value) {
-            appendDecErrorRow(layrFile.name, 'Requires a security password.');
-            continue;
-          }
-          try {
-            enck = await unwrapEnck(enck, decPwInput.value);
-          } catch (e) {
-            appendDecErrorRow(layrFile.name, 'Incorrect password decryption payload.');
-            continue;
-          }
-        }
-
-        if (enck.magic !== 'ENCK' || !Array.isArray(enck.keys)) {
-          appendDecErrorRow(layrFile.name, 'Key stack structural mismatch.');
-          continue;
-        }
-
-        renderStack(decStackEl, enck.layerCount);
-        let dbuf = detected.payload;
-        let decryptFault = false;
-
-        for (let i = enck.layerCount - 1; i >= 0; i--) {
-          const stepNum = enck.layerCount - i;
-          decStatus.textContent = `[${pIdx + 1}/${decFilesList.length}] Decrypting layer ${stepNum}/${enck.layerCount} of ${layrFile.name}…`;
-          await animateStep(decStackEl, i, 'active');
-
-          try {
-            const key = await importKeyB64(enck.keys[i]);
-            dbuf = await decryptLayer(dbuf, key);
-            await animateStep(decStackEl, i, 'done');
-          } catch (err) {
-            decryptFault = true;
-            break;
-          }
-        }
-
-        if (decryptFault) {
-          appendDecErrorRow(layrFile.name, 'Layer authentication failure (bad key or altered bytes).');
-          continue;
-        }
-
-        setStackState(decStackEl, enck.layerCount, -1);
+      for (let i = 0; i < decFilesList.length; i++) {
+        const file = decFilesList[i];
+        setFileState(decStackEl, i, 'active');
+        decStatus.textContent = `[${i + 1}/${decFilesList.length}] Reading ${file.name}…`;
 
         try {
-          const { filename, content } = decodeHeader(dbuf);
+          const rawBuf = await file.arrayBuffer();
+          let containerBuf = rawBuf;
+          const stegoPayload = detectStegoWrapper(rawBuf);
+          if (stegoPayload) containerBuf = stegoPayload;
+
+          decStatus.textContent = `[${i + 1}/${decFilesList.length}] Decrypting ${file.name}…`;
+          const plainBuf = await decryptContainer(containerBuf, keyCache, decPwInput.value);
+          const { filename, content } = decodeHeader(plainBuf);
           const decCat = categorize(filename);
           const blob = new Blob([content], decCat && decCat.mime ? { type: decCat.mime } : undefined);
 
           appendDecResultRow(filename, blob, decCat);
+          setFileState(decStackEl, i, 'done');
           solvedCount++;
         } catch (err) {
-          appendDecErrorRow(layrFile.name, 'Internal payload header unreadable.');
+          console.error(err);
+          setFileState(decStackEl, i, 'failed');
+          if (err.message === 'NOT_LAYERCRYPT') {
+            appendDecErrorRow(file.name, 'Not a LayerCrypt file (or no disguised payload found).');
+          } else if (/Argon2id/.test(err.message)) {
+            appendDecErrorRow(file.name, err.message);
+          } else {
+            appendDecErrorRow(file.name, 'Wrong passphrase, or the file was altered.');
+          }
         }
       }
 
       decResults.classList.add('show');
-      decStatus.textContent = `Done — Successfully processed batch. Recovered ${solvedCount}/${decFilesList.length} files.`;
+      decStatus.textContent = `Done — recovered ${solvedCount}/${decFilesList.length} files.`;
       decStatus.classList.add(solvedCount > 0 ? 'ok' : 'error');
     } catch (err) {
       console.error(err);
-      decStatus.textContent = 'Batch decryption sequence aborted: ' + err.message;
+      decStatus.textContent = 'Batch decryption failed: ' + err.message;
       decStatus.classList.add('error');
     } finally {
       decRunBtn.disabled = false;
     }
   });
+
   } catch (err) {
     console.error('LayerCrypt setup failed:', err);
   }
